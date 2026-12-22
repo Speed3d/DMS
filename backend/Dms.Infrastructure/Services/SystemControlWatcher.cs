@@ -1,3 +1,4 @@
+using Dms.Domain;
 using Dms.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -30,8 +31,13 @@ public sealed class SystemControlWatcher(
         {
             try
             {
+                var mode = system.Network.Mode;
                 if (system.ReloadIfChangedExternally() is { } change)
-                    await AuditAsync(change, stoppingToken);
+                    await AuditAsync(change.After.Active ? "SystemLockdownOn" : "SystemLockdownOff",
+                        change.After.Active ? $"{ConsoleActor}: {change.After.Message}" : ConsoleActor, stoppingToken);
+                if (system.Network.Mode != mode)
+                    await AuditAsync("NetworkAccessChanged",
+                        $"{ConsoleActor}: {NetworkAccess.ModeLabel(mode)} ← {NetworkAccess.ModeLabel(system.Network.Mode)}", stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -42,13 +48,9 @@ public sealed class SystemControlWatcher(
         }
     }
 
-    private async Task AuditAsync(ExternalLockdownChange change, CancellationToken ct)
+    private async Task AuditAsync(string action, string details, CancellationToken ct)
     {
-        var action = change.After.Active ? "SystemLockdownOn" : "SystemLockdownOff";
-        var details = change.After.Active
-            ? $"{ConsoleActor}: {change.After.Message}"
-            : ConsoleActor;
-        logger.LogWarning("تغيّر إيقاف النظام من السيرفر: {Action} — {Details}", action, details);
+        logger.LogWarning("تغيّرت حالة النظام من السيرفر: {Action} — {Details}", action, details);
 
         // أثناء الاستعادة القاعدة في وضع مستخدمٍ واحد — يكفي سجلّ الخدمة.
         if (maintenance.IsActive) return;

@@ -21,6 +21,8 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
                 ForbiddenException => StatusCodes.Status403Forbidden,
                 ConflictException => StatusCodes.Status409Conflict,
                 TooManyRequestsException => StatusCodes.Status429TooManyRequests,
+                // 503 لا 403: يقع في التجديد، و4xx فيه تعني للعميل «الجلسة انتهت» فيُخرج صاحبها (ADR-071).
+                NetworkBlockedException => StatusCodes.Status503ServiceUnavailable,
                 ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
                 _ => StatusCodes.Status500InternalServerError,
             };
@@ -36,6 +38,7 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
             {
                 StatusCodes.Status500InternalServerError when env.IsDevelopment()
                     => new { error = message, detail = ex.Message, type = ex.GetType().Name, stack = ex.ToString() },
+                _ when ex is NetworkBlockedException => NetworkAccessMiddleware.Body(message),
                 // ⏸️ الشكل نفسه الذي يردّ به `LockdownMiddleware` — فيعرفه العميل صيانةً لا خطأً (ADR-050).
                 StatusCodes.Status503ServiceUnavailable => LockdownMiddleware.Body(message),
                 _ => new { error = message },

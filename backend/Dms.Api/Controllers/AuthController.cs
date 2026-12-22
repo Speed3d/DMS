@@ -1,4 +1,5 @@
 using Dms.Api.Dtos;
+using Dms.Api.Middleware;
 using Dms.Domain;
 using Dms.Infrastructure.Auth;
 using Dms.Infrastructure.Services;
@@ -16,7 +17,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser current) : Co
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest req, CancellationToken ct)
     {
         var r = await auth.LoginAsync(req.Username, req.Password,
-            HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
+            ClientAddress.Of(HttpContext), ct);
         return Map(r);
     }
 
@@ -24,7 +25,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser current) : Co
     [HttpPost("refresh")]
     public async Task<ActionResult<AuthResponse>> Refresh(RefreshRequest req, CancellationToken ct)
     {
-        var r = await auth.RefreshAsync(req.RefreshToken, ct);
+        var r = await auth.RefreshAsync(req.RefreshToken, ClientAddress.Of(HttpContext), ct);
         return Map(r);
     }
 

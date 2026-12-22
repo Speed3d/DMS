@@ -9,6 +9,7 @@ import '../core/system_status.dart';
 import '../core/theme.dart';
 import '../models.dart';
 import '../widgets/custom_card.dart';
+import 'network_access_screen.dart';
 import '../widgets/system_shell.dart';
 import 'settings_screen.dart';
 
@@ -182,6 +183,24 @@ class _SystemControlTabState extends ConsumerState<SystemControlTab> {
         _announcementCard(info),
         const SizedBox(height: 16),
         _idleLockCard(info),
+        const SizedBox(height: 16),
+        CustomCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _header(Icons.wifi_lock_rounded, 'القائمة البيضاء للعناوين',
+                'مَن يصل إلى النظام ومن أين: عناوين المكتب، ومَن يُصرَّح له من أيّ مكان.'),
+            const SizedBox(height: 14),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton.icon(
+                key: const Key('open-network'),
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetworkAccessScreen())),
+                icon: const Icon(Icons.tune_rounded),
+                label: const Text('فتح القائمة'),
+              ),
+            ),
+          ]),
+        ),
         const SizedBox(height: 16),
         _dangerZoneCard(),
       ],

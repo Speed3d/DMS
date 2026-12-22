@@ -915,7 +915,9 @@ public sealed record SystemStatusResponse(
     //    الإصدار للمجهول يدلّ المهاجم على ما يبحث عنه. وبه تنبّه الواجهةُ السوبرَ أدمن إلى تحديثٍ ناقص.
     string? Version = null,
     // قفل الشاشة عند الخمول (ADR-069) — للمصادَق وحده؛ 0 = متوقّف.
-    int? IdleLockMinutes = null);
+    int? IdleLockMinutes = null,
+    // القائمة البيضاء (ADR-071): هل هذا الطالب ممنوعٌ بعنوانه؟ `null` = لا يُعرف (رمزٌ منتهٍ من خارج الشبكة).
+    bool? NetworkBlocked = null, string? ClientAddress = null);
 
 /// <summary>«حول النظام» — ما يعمل على الخادم الآن (ADR-054). للمصادَق وحده.</summary>
 /// <param name="Version">الإصدار <c>0.9.0</c> — من `VERSION` عبر ملف التجميع.</param>
@@ -933,6 +935,19 @@ public sealed record SystemControlResponse(
 
 public sealed record SetLockdownRequest(bool Active, string? Message);
 public sealed record SetAnnouncementRequest(bool Visible, string? Text, AnnouncementKind Kind);
+public sealed record SetNetworkRequest(NetworkMode Mode, List<NetworkEntry>? Entries, List<string>? RemoteUsers);
+
+/// <summary>شاشة القائمة البيضاء (ADR-071).</summary>
+/// <param name="ClientAddress">عنوان مَن يسأل كما يراه الخادم، و<paramref name="Suggestion"/> ما يُضاف للسماح به.</param>
+public sealed record NetworkAccessResponse(
+    NetworkMode Mode, List<NetworkEntry> Entries, List<string> RemoteUsers,
+    string ClientAddress, bool ClientListed, string? Suggestion,
+    List<NetworkUserDto> Users, List<NetworkAttemptDto> Recent);
+public sealed record NetworkUserDto(string Username, string FullName, UserRole Role);
+
+/// <summary>عنوانٌ ليس في القائمة حاول أصحابُه الدخول. <c>Username</c> فارغٌ لمن لم يُعرف (دخولٌ فاشل).</summary>
+public sealed record NetworkAttemptDto(string Address, string? Username, string? FullName, DateTime LastAt, int Days, bool Blocked);
+
 public sealed record SetIdleLockRequest(int Minutes);
 public sealed record UnlockRequest(string Password);
 public sealed record SavedTextRequest(SavedTextKind Kind, string Text);

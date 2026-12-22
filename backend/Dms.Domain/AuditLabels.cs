@@ -76,6 +76,9 @@ public static class AuditLabels
         ["AnnouncementHidden"] = "إخفاء شريط الإعلان",
         ["AnnouncementChanged"] = "تعديل شريط الإعلان",
         ["IdleLockChanged"] = "تغيير مدّة قفل الشاشة",
+        ["NetworkAccessChanged"] = "تغيير القائمة البيضاء",
+        ["NetworkWouldBlock"] = "عنوانٌ خارج القائمة (مراقبة)",
+        ["NetworkBlocked"] = "منعُ عنوانٍ خارج القائمة",
         ["SystemReset"] = "تصفير قاعدة البيانات بالكامل",
 
         // ── إصدار البرنامج (ADR-054) ──
@@ -119,6 +122,7 @@ public static class AuditLabels
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, string> Entities = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["Network"] = "الوصول إلى النظام",
         ["OutgoingBook"] = "كتاب صادر",
         ["IncomingBook"] = "كتاب وارد",
         ["ArchiveDoc"] = "أضبارة أرشيف",

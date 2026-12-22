@@ -17,8 +17,15 @@ namespace Dms.Api.Ops;
 /// </summary>
 public static class MaintenanceCommand
 {
+    /// <summary>بلا هذا تُطبع العربية «????» في وحدة تحكّم ويندوز — ورسالةُ طوارئٍ لا تُقرأ لا تنفع.</summary>
+    internal static void UseArabicConsole()
+    {
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (IOException) { /* لا وحدة تحكّم */ }
+    }
+
     public static int Run(string[] args)
     {
+        UseArabicConsole();
         var rest = args.Skip(1).ToList();
         string? fileOverride = null;
         var fileIdx = rest.FindIndex(a => a.Equals("--file", StringComparison.OrdinalIgnoreCase));
@@ -71,7 +78,7 @@ public static class MaintenanceCommand
     /// يقرأ الإعداد كما يقرؤه الخادم: <c>appsettings.json</c> ثم ملفّ البيئة ثم متغيّرات البيئة،
     /// **من مجلد البرنامج** (كما تفعل خدمة ويندوز) لا من المجلد الحاليّ.
     /// </summary>
-    private static string ResolveFromConfig()
+    internal static string ResolveFromConfig()
     {
         var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
                   ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")

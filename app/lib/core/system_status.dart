@@ -23,6 +23,9 @@ enum SystemPhase {
   /// استعادة نسخة — محجوبٌ عن الجميع.
   restoring,
 
+  /// **عنوان هذا الجهاز خارج الشبكة المسموح لها** (ADR-071) — النظام يعمل لغيره.
+  networkBlocked,
+
   /// الخادم لا يجيب (يُحدَّث · يُعاد تشغيله · لا إنترنت).
   unreachable,
 }
@@ -43,7 +46,15 @@ class SystemView {
     this.restoreReason,
     this.serverVersion,
     this.idleLockMinutes,
+    this.clientAddress,
+    this.networkMessage,
   });
+
+  /// عنوان الجهاز كما يراه الخادم — حين يكون ممنوعاً وحده.
+  final String? clientAddress;
+
+  /// رسالة الخادم للممنوع.
+  final String? networkMessage;
 
   /// مدّة قفل الشاشة العامّة من آخر استطلاع (ADR-069) — `null` قبل الدخول.
   final int? idleLockMinutes;
@@ -51,21 +62,27 @@ class SystemView {
   /// إصدار الخادم من آخر استطلاع — `null` قبل الدخول (ADR-054).
   final String? serverVersion;
 
-  SystemView copyWith({SystemPhase? phase}) => SystemView(
+  SystemView copyWith({SystemPhase? phase, String? networkMessage}) => SystemView(
       phase: phase ?? this.phase,
       lockdown: lockdown,
       announcement: announcement,
       restoreReason: restoreReason,
       serverVersion: serverVersion,
-      idleLockMinutes: idleLockMinutes);
+      idleLockMinutes: idleLockMinutes,
+      clientAddress: clientAddress,
+      networkMessage: networkMessage ?? this.networkMessage);
 }
 
 /// الطور من ردّ الخادم — **دالّةٌ نقيّة** تُختبر وحدها.
-SystemPhase phaseOf(SystemStatusInfo s) => s.maintenance
+///
+/// ⚠️ `networkBlocked == null` = الخادم لا يعرف مَن السائل بعد ⟵ **يبقى ما كان** ([wasBlocked]) حتى يُحسم.
+SystemPhase phaseOf(SystemStatusInfo s, {bool wasBlocked = false}) => s.maintenance
     ? SystemPhase.restoring
-    : s.lockdown.active
-        ? SystemPhase.lockdown
-        : SystemPhase.ok;
+    : s.networkBlocked ?? wasBlocked
+        ? SystemPhase.networkBlocked
+        : s.lockdown.active
+            ? SystemPhase.lockdown
+            : SystemPhase.ok;
 
 /// هل تُحجب الشاشة عن هذا المستخدم؟ — **دالّةٌ نقيّة** (ADR-042: لا مزوّدَ يشتقّ من مزوّد).
 ///
@@ -77,6 +94,8 @@ SystemPhase phaseOf(SystemStatusInfo s) => s.maintenance
 bool blocksUser(SystemView v, {required bool loggedIn, required bool isSuperAdmin}) => switch (v.phase) {
       SystemPhase.ok => false,
       SystemPhase.lockdown => loggedIn && !isSuperAdmin,
+      // شاشة الدخول تبقى: المصرّح له من أيّ مكان يدخل منها.
+      SystemPhase.networkBlocked => loggedIn,
       SystemPhase.restoring || SystemPhase.unreachable => true,
     };
 
@@ -100,6 +119,11 @@ enum ConnectionTone { ok, attention, down }
     SystemPhase.unreachable => (
         title: 'لا اتصال بالخادم',
         body: 'ما تكتبه يُحفظ على هذا الجهاز ويُرسَل بعد عودة الاتصال.',
+        tone: ConnectionTone.down,
+      ),
+    SystemPhase.networkBlocked => (
+        title: 'خارج الشبكة المسموح لها',
+        body: 'ما تكتبه يُحفظ على هذا الجهاز.',
         tone: ConnectionTone.down,
       ),
     SystemPhase.restoring => (
@@ -147,6 +171,13 @@ class SystemStatusNotifier extends Notifier<SystemView> {
     if (!_checking) unawaited(check());
   }
 
+  /// ردّ الخادم طلباً لأن عنوان الجهاز خارج الشبكة المسموح لها (ADR-071).
+  void networkBlocked(String message) {
+    if (state.phase == SystemPhase.networkBlocked) return;
+    state = state.copyWith(phase: SystemPhase.networkBlocked, networkMessage: message);
+    _schedule(troubledInterval);
+  }
+
   Future<void> check() async {
     if (_checking) return;
     _checking = true;
@@ -155,7 +186,9 @@ class SystemStatusNotifier extends Notifier<SystemView> {
       final s = await ref.read(apiClientProvider).systemStatus();
       _failures = 0;
       state = SystemView(
-        phase: phaseOf(s),
+        phase: phaseOf(s, wasBlocked: before == SystemPhase.networkBlocked),
+        clientAddress: s.clientAddress,
+        networkMessage: state.networkMessage,
         lockdown: s.lockdown,
         announcement: s.announcement,
         restoreReason: s.reason,

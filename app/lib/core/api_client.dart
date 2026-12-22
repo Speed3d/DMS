@@ -32,6 +32,9 @@ class ApiClient {
   /// انتظار استطلاعها التالي (ADR-050).
   final void Function()? _onSystemSignal;
 
+  /// عاد طلبٌ لأن **عنوان الجهاز خارج الشبكة المسموح لها** (ADR-071) — لا جلسةٌ منتهية ولا صلاحيةٌ ناقصة.
+  final void Function(String message)? _onNetworkBlocked;
+
   /// طلب تجديد واحد مشترك يمنع تكرار التجديد عند تزامن عدة طلبات فاشلة (401).
   Future<_RefreshOutcome>? _refreshing;
 
@@ -43,12 +46,14 @@ class ApiClient {
     Future<void> Function(AuthResult)? onRefreshed,
     Future<void> Function()? onRefreshFailed,
     void Function()? onSystemSignal,
+    void Function(String message)? onNetworkBlocked,
   })  : _token = token,
         _companyId = companyId,
         _refreshToken = refreshToken,
         _onRefreshed = onRefreshed,
         _onRefreshFailed = onRefreshFailed,
         _onSystemSignal = onSystemSignal,
+        _onNetworkBlocked = onNetworkBlocked,
         _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 10),
@@ -876,6 +881,18 @@ class ApiClient {
           {required bool visible, String? text, required AnnouncementKind kind}) async =>
       SystemControlInfo.fromJson(await _put('/system/announcement',
           {'visible': visible, 'text': text, 'kind': announcementKindWire(kind)}) as Map<String, dynamic>);
+
+  /// القائمة البيضاء (ADR-071) — للسوبر أدمن.
+  Future<NetworkAccessInfo> networkAccess() async =>
+      NetworkAccessInfo.fromJson(await _get('/system/network') as Map<String, dynamic>);
+
+  Future<NetworkAccessInfo> setNetworkAccess(
+          {required String mode, required List<NetworkEntryInfo> entries, required List<String> remoteUsers}) async =>
+      NetworkAccessInfo.fromJson(await _put('/system/network', {
+        'mode': mode,
+        'entries': [for (final e in entries) {'value': e.value, 'note': e.note}],
+        'remoteUsers': remoteUsers,
+      }) as Map<String, dynamic>);
 
   /// مدّة قفل الشاشة العامّة بالدقائق — `0` يوقفه (ADR-069).
   Future<SystemControlInfo> setIdleLock(int minutes) async => SystemControlInfo.fromJson(
@@ -1715,6 +1732,7 @@ class ApiClient {
       message = 'تعذّر الوصول إلى الخادم — قد يكون قيد التحديث.';
       isNet = true;
     }
+    if (data is Map && data['network'] == true) _onNetworkBlocked?.call(message);
     if ((isNet || isMaintenance) && !e.requestOptions.path.contains('/system/status')) {
       _onSystemSignal?.call();
     }

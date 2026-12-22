@@ -36,6 +36,7 @@ function Show-Menu {
     Write-Host "  [10] 🔐 [تحديث النفق] تحديث cloudflared بأمان (10-trial-cloudflared-update.ps1)" -ForegroundColor Green
     Write-Host "  [11] 🔒 [أمان] حالة قفل مجلدات C:\DMS (11-trial-secure-folders.ps1)" -ForegroundColor Green
     Write-Host "  [12] 🔒 [أمان] قفل مجلدات C:\DMS الآن (يتراجع وحده إن تعطّل شيء)" -ForegroundColor Green
+    Write-Host "  [13] 🌐 [أمان] فحص بوابة Cloudflare Access واستثناء الباركود (من خارج المكتب)" -ForegroundColor Green
     Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  [H] 🌐 فتح الكتالوج الرسومي في المتصفح (DMS_Deploy_Wizard.html)" -ForegroundColor Magenta
     Write-Host "  [Q] 🚪 خروج" -ForegroundColor Gray
@@ -61,6 +62,7 @@ do {
         "10" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\10-trial-cloudflared-update.ps1" }
         "11" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\11-trial-secure-folders.ps1" -Action Status }
         "12" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\11-trial-secure-folders.ps1" -Action Apply }
+        "13" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\12-check-cloudflare-access.ps1" }
         "H" { Start-Process "$PSScriptRoot\DMS_Deploy_Wizard.html" }
         "Q" { break }
         default { Write-Host "خيار غير صالح! اضغط Enter..." -ForegroundColor Red }

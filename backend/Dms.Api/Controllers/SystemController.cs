@@ -1,4 +1,5 @@
 using Dms.Api.Dtos;
+using Dms.Api.Middleware;
 using Dms.Domain;
 using Dms.Infrastructure.Auth;
 using Dms.Infrastructure.Jobs;
@@ -38,12 +39,18 @@ public class SystemController(
     {
         var isSuper = current.IsAuthenticated && current.IsSuperAdmin;
         var a = system.Announcement;
+        var address = ClientAddress.Of(HttpContext);
+        // ⚠️ رمزٌ منتهٍ من الخارج: قد يكون صاحبه مصرّحاً له — فلا يُقال «ممنوع» حتى يُعرف.
+        bool? blocked = !NetworkAccess.IsOutside(system.Network, address) ? false
+            : current.IsAuthenticated ? !NetworkAccess.IsRemoteUser(system.Network, User.Identity!.Name)
+            : Request.Headers.Authorization.Count > 0 ? null : true;
         return new SystemStatusResponse(
             maintenance.IsActive, maintenance.Reason, maintenance.SinceUtc,
             ToDto(system.Lockdown, withActor: isSuper),
             current.IsAuthenticated && a.Visible ? ToDto(a) : null,
             current.IsAuthenticated ? BuildInfo.Current.Display : null,
-            current.IsAuthenticated ? system.IdleLockMinutes : null);
+            current.IsAuthenticated ? system.IdleLockMinutes : null,
+            blocked, blocked != false ? NetworkAccess.Show(address) : null);
     }
 
     /// <summary>
@@ -130,6 +137,68 @@ public class SystemController(
             await db.SaveChangesAsync(ct);
         }
         return ControlView();
+    }
+
+    // ───────────── القائمة البيضاء (ADR-071) — للسوبر أدمن وحده ─────────────
+
+    [HttpGet("network")]
+    [Authorize(Roles = "SuperAdmin")]
+    public Task<NetworkAccessResponse> Network(CancellationToken ct) => NetworkViewAsync(ct);
+
+    /// <summary>يحفظ القائمة ووضعها — <b>ويرفض ما يُخرج حافظَها</b>.</summary>
+    [HttpPut("network")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<NetworkAccessResponse> SetNetwork(SetNetworkRequest req, CancellationToken ct)
+    {
+        var before = system.Network;
+        var after = NetworkAccess.Validate(new NetworkRules(req.Mode, req.Entries ?? [], req.RemoteUsers ?? []),
+            ClientAddress.Of(HttpContext), User.Identity!.Name);
+
+        var known = await db.Users.IgnoreQueryFilters().Where(u => after.RemoteUsers.Contains(u.Username))
+            .Select(u => u.Username).ToListAsync(ct);
+        if (after.RemoteUsers.FirstOrDefault(n => !known.Contains(n, StringComparer.OrdinalIgnoreCase)) is { } unknown)
+            throw new ValidationException($"المستخدم «{unknown}» غير موجود.");
+
+        system.SetNetwork(after);
+        audit.Add("NetworkAccessChanged", NetworkWatch.Entity, null, Limit(
+            $"{NetworkAccess.ModeLabel(before.Mode)} ← {NetworkAccess.ModeLabel(after.Mode)}"
+            + Diff("أُضيف", after.Entries.Select(e => e.Value).Except(before.Entries.Select(e => e.Value)))
+            + Diff("أُزيل", before.Entries.Select(e => e.Value).Except(after.Entries.Select(e => e.Value)))
+            + Diff("صُرّح من أيّ مكان", after.RemoteUsers.Except(before.RemoteUsers))
+            + Diff("سُحب التصريح", before.RemoteUsers.Except(after.RemoteUsers))));
+        await db.SaveChangesAsync(ct);
+        return await NetworkViewAsync(ct);
+
+        static string Diff(string what, IEnumerable<string> items) => string.Join("، ", items) is { Length: > 0 } s ? $" · {what}: {s}" : "";
+        static string Limit(string s) => s.Length > 2000 ? s[..2000] : s;
+    }
+
+    private async Task<NetworkAccessResponse> NetworkViewAsync(CancellationToken ct)
+    {
+        var rules = system.Network;
+        var address = ClientAddress.Of(HttpContext);
+        var users = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(u => u.IsActive || rules.RemoteUsers.Contains(u.Username))
+            .OrderBy(u => u.FullName).Select(u => new { u.UserId, u.Username, u.FullName, u.Role }).ToListAsync(ct);
+        var byId = users.ToDictionary(u => u.UserId);
+
+        var since = DateTime.UtcNow.AddDays(-14);
+        var logs = await db.AuditLogs.IgnoreQueryFilters().AsNoTracking()
+            .Where(l => l.EntityType == NetworkWatch.Entity && l.Timestamp >= since
+                        && (l.Action == NetworkWatch.WouldBlock || l.Action == NetworkWatch.Blocked))
+            .OrderByDescending(l => l.LogId).Take(1000)
+            .Select(l => new { l.EntityId, l.UserId, l.Action, l.Timestamp }).ToListAsync(ct);
+        // ما سُمح به بعد تدوينه يخرج من القائمة — فتقصر كلّما عولجت.
+        var recent = logs.GroupBy(l => (l.EntityId, l.UserId))
+            .Select(g => (g.Key, User: g.Key.UserId is { } id ? byId.GetValueOrDefault(id) : null, Rows: g.ToList()))
+            .Where(g => !NetworkAccess.IsListed(rules, NetworkAccess.ParseAddress(g.Key.EntityId))
+                        && !NetworkAccess.IsRemoteUser(rules, g.User?.Username))
+            .Select(g => new NetworkAttemptDto(g.Key.EntityId ?? "", g.User?.Username, g.User?.FullName,
+                g.Rows[0].Timestamp, g.Rows.Select(r => r.Timestamp.Date).Distinct().Count(), g.Rows[0].Action == NetworkWatch.Blocked))
+            .Take(100).ToList();
+
+        return new(rules.Mode, rules.Entries, rules.RemoteUsers, NetworkAccess.Show(address),
+            NetworkAccess.IsListed(rules, address), NetworkAccess.Suggest(address),
+            users.Select(u => new NetworkUserDto(u.Username, u.FullName, u.Role)).ToList(), recent);
     }
 
     /// <summary>يحفظ نصّاً لاستعماله لاحقاً (نصوص الإيقاف منفصلةٌ عن نصوص الشريط).</summary>

@@ -269,4 +269,5 @@ final apiClientProvider = Provider<ApiClient>((ref) => ApiClient(
       // صيانةٌ أو انقطاع ⇒ تسأل طبقةُ الحالة الخادمَ فوراً (ADR-050). `read` لا `watch`:
       // نداءٌ عند الحدث لا سلسلةُ اشتقاق (ADR-042).
       onSystemSignal: () => ref.read(systemStatusProvider.notifier).ping(),
+      onNetworkBlocked: (m) => ref.read(systemStatusProvider.notifier).networkBlocked(m),
     ));

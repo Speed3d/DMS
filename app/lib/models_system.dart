@@ -73,6 +73,10 @@ class SystemStatusInfo {
   /// مدّة قفل الشاشة العامّة بالدقائق (ADR-069) — `0` متوقّف، و`null` لغير المصادَق.
   final int? idleLockMinutes;
 
+  /// هل هذا الجهاز ممنوعٌ بعنوانه (ADR-071)؟ `null` = **لا يُعرف** (رمزٌ منتهٍ، أو خادمٌ أقدم).
+  final bool? networkBlocked;
+  final String? clientAddress;
+
   const SystemStatusInfo({
     required this.maintenance,
     this.reason,
@@ -80,6 +84,8 @@ class SystemStatusInfo {
     this.announcement = AnnouncementInfo.hidden,
     this.serverVersion,
     this.idleLockMinutes,
+    this.networkBlocked,
+    this.clientAddress,
   });
 
   factory SystemStatusInfo.fromJson(Map<String, dynamic> j) => SystemStatusInfo(
@@ -89,6 +95,8 @@ class SystemStatusInfo {
         announcement: AnnouncementInfo.fromJson(j['announcement'] as Map<String, dynamic>?),
         serverVersion: (j['version'] as String?)?.trim(),
         idleLockMinutes: j['idleLockMinutes'] as int?,
+        networkBlocked: j['networkBlocked'] as bool?,
+        clientAddress: j['clientAddress'] as String?,
       );
 }
 
@@ -150,4 +158,50 @@ class SystemControlInfo {
         savedAnnouncementTexts: [for (final t in (j['savedAnnouncementTexts'] as List? ?? const [])) t.toString()],
         idleLockMinutes: j['idleLockMinutes'] as int? ?? 15,
       );
+}
+
+// ─────────────── القائمة البيضاء (ADR-071) ───────────────
+
+class NetworkEntryInfo {
+  final String value;
+  final String? note;
+  const NetworkEntryInfo(this.value, this.note);
+}
+
+class NetworkAttempt {
+  final String address;
+  final String? username, fullName;
+  final DateTime lastAt;
+  final int days;
+
+  /// مُنع فعلاً — وإلا سُجّل في وضع المراقبة.
+  final bool blocked;
+  NetworkAttempt.fromJson(Map<String, dynamic> j)
+      : address = j['address'] ?? '', username = j['username'], fullName = j['fullName'],
+        lastAt = parseInstant(j['lastAt']), days = j['days'] ?? 1, blocked = j['blocked'] == true;
+}
+
+class NetworkAccessInfo {
+  /// `Off` · `Watch` · `Enforce`.
+  final String mode;
+  final List<NetworkEntryInfo> entries;
+  final List<String> remoteUsers;
+  final String clientAddress;
+  final bool clientListed;
+
+  /// ما يُضاف للسماح بهذا الجهاز — `null` على السيرفر نفسه (مسموحٌ دائماً).
+  final String? suggestion;
+  final List<({String username, String fullName, String role})> users;
+  final List<NetworkAttempt> recent;
+
+  NetworkAccessInfo.fromJson(Map<String, dynamic> j)
+      : mode = j['mode'] ?? 'Off',
+        entries = [for (final e in (j['entries'] as List? ?? const [])) NetworkEntryInfo(e['value'], e['note'])],
+        remoteUsers = List<String>.from(j['remoteUsers'] ?? const []),
+        clientAddress = j['clientAddress'] ?? '', clientListed = j['clientListed'] == true, suggestion = j['suggestion'],
+        users = [
+          for (final u in (j['users'] as List? ?? const []))
+            (username: u['username'] as String, fullName: u['fullName'] as String, role: u['role'] as String)
+        ],
+        recent = [for (final r in (j['recent'] as List? ?? const [])) NetworkAttempt.fromJson(r)];
 }

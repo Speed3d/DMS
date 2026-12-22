@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/form_drafts.dart';
 import '../core/idle_lock.dart';
+import '../core/page_reload.dart';
 import '../core/session.dart';
 import '../core/system_status.dart';
 import '../core/theme.dart';
@@ -261,15 +264,23 @@ class MaintenanceOverlay extends ConsumerWidget {
           'جارٍ استعادة نسخة احتياطية',
           view.restoreReason ?? 'النظام متوقّف مؤقتاً حتى تنتهي الاستعادة.',
         ),
+      SystemPhase.networkBlocked => (
+          Icons.wifi_lock_rounded,
+          'هذا الجهاز خارج الشبكة المسموح لها',
+          view.clientAddress == null
+              ? (view.networkMessage ?? 'راجع مدير النظام.')
+              : 'عنوانه: ${view.clientAddress}\nأرسله إلى مدير النظام ليسمح به.',
+        ),
       _ => (
           Icons.cloud_off_rounded,
           'تعذّر الوصول إلى الخادم',
-          'قد يكون النظام قيد التحديث، أو انقطع الاتصال بالإنترنت.',
+          'قد يكون النظام قيد التحديث، أو انقطع الاتصال بالإنترنت، أو انتهت جلسة التحقق من البريد — أعِد تحميل الصفحة.',
         ),
     };
 
     return Material(
-      color: theme.colorScheme.surface.withValues(alpha: 0.97),
+      // 🔐 الممنوع بعنوانه لا يرى ما خلفها ولو باهتاً (ADR-071).
+      color: theme.colorScheme.surface.withValues(alpha: view.phase == SystemPhase.networkBlocked ? 1 : 0.97),
       child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -296,7 +307,7 @@ class MaintenanceOverlay extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
-                  if (view.phase == SystemPhase.unreachable) ...[
+                  if (view.phase == SystemPhase.unreachable || view.phase == SystemPhase.networkBlocked) ...[
                     const SizedBox(height: 16),
                     TextButton.icon(
                       onPressed: () => ref.read(systemStatusProvider.notifier).check(),
@@ -304,6 +315,28 @@ class MaintenanceOverlay extends ConsumerWidget {
                       label: const Text('إعادة المحاولة الآن'),
                     ),
                   ],
+                  // 🔴 انتهاءُ جلسة Cloudflare Access يبدو انقطاعاً (المتصفّح يمنع تحويل الطلب إلى صفحة الدخول)،
+                  //    **ولا يعود وحده أبداً** — إعادةُ التحميل وحدها تفتح صفحة الرمز (ADR-071).
+                  if (view.phase == SystemPhase.unreachable && kIsWeb)
+                    TextButton.icon(
+                      key: const Key('reload-page'),
+                      onPressed: () async {
+                        await DraftAutosaver.flushAll();
+                        reloadPage();
+                      },
+                      icon: const Icon(Icons.restart_alt_rounded),
+                      label: const Text('إعادة تحميل الصفحة'),
+                    ),
+                  if (view.phase == SystemPhase.networkBlocked)
+                    TextButton.icon(
+                      key: const Key('network-logout'),
+                      onPressed: () {
+                        appNavigatorKey.currentState?.popUntil((r) => r.isFirst);
+                        ref.read(sessionProvider.notifier).logout();
+                      },
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('الدخول بحسابٍ مصرّح له من خارج الشبكة'),
+                    ),
                 ],
               ),
             ),

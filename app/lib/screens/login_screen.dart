@@ -233,7 +233,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget _buildLoginCard() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final lockdown = ref.watch(systemStatusProvider).lockdown;
+    final status = ref.watch(systemStatusProvider);
+    final lockdown = status.lockdown;
 
     return Container(
       width: double.infinity,
@@ -278,6 +279,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
           ] else ...[
+          // 🔐 خارج الشبكة المسموح لها (ADR-071): يُقال قبل أن يكتب كلمته — والنموذج يبقى للمصرّح لهم.
+          if (status.phase == SystemPhase.networkBlocked) ...[
+            Container(
+              key: const Key('login-network-notice'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: AppColors.warn.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+              child: Text(
+                'هذا الجهاز خارج الشبكة المسموح لها${status.clientAddress == null ? '' : ' (${status.clientAddress})'}. '
+                'الدخول منه لمن صُرّح له بذلك وحده.',
+                style: const TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           if (lockdown.active) ...[
             _buildLockdownNotice(theme, lockdown, compact: true),
             const SizedBox(height: 18),

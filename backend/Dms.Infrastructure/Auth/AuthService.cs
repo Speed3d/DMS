@@ -1,3 +1,4 @@
+using System.Net;
 using Dms.Domain;
 using Dms.Infrastructure.Persistence;
 using Dms.Infrastructure.Services;
@@ -20,13 +21,13 @@ public sealed record AuthResult(
 
 public interface IAuthService
 {
-    Task<AuthResult> LoginAsync(string username, string password, string? clientAddress, CancellationToken ct = default);
+    Task<AuthResult> LoginAsync(string username, string password, IPAddress? clientAddress, CancellationToken ct = default);
 
     /// <summary>
     /// يؤكّد كلمة مرور مستخدمٍ <b>داخلٍ أصلاً</b> — والخطأ يُحسب كخطأ الدخول (ADR-065).
     /// </summary>
     Task ConfirmPasswordAsync(int userId, string password, string wrongMessage, CancellationToken ct = default);
-    Task<AuthResult> RefreshAsync(string refreshToken, CancellationToken ct = default);
+    Task<AuthResult> RefreshAsync(string refreshToken, IPAddress? clientAddress, CancellationToken ct = default);
     Task LogoutAsync(string refreshToken, CancellationToken ct = default);
     /// <summary>يغيّر الكلمة ويعيد <b>رمزاً جديداً</b> — بلا علامة «يجب التغيير» (G19).</summary>
     Task<AuthResult> ChangePasswordAsync(int userId, string currentPassword, string newPassword, CancellationToken ct = default);
@@ -38,28 +39,38 @@ public sealed class AuthService(
     IJwtTokenService tokens,
     IAuditService audit,
     ISystemControl system,
-    LoginGuard guard) : IAuthService
+    LoginGuard guard,
+    NetworkWatch watch) : IAuthService
 {
     public async Task<AuthResult> LoginAsync(
-        string username, string password, string? clientAddress, CancellationToken ct = default)
+        string username, string password, IPAddress? clientAddress, CancellationToken ct = default)
     {
+        var key = clientAddress?.ToString();
         // 🔐 الحجز **قبل** فحص الكلمة (ADR-065) — والناجحة تُردّ فلا تُحسب على مكتبٍ كلُّه بعنوانٍ واحد.
-        if (!guard.TryReserve(clientAddress))
+        if (!guard.TryReserve(key))
             throw new TooManyRequestsException("محاولات دخولٍ فاشلة كثيرة من هذا الاتصال. انتظر عشر دقائق ثم حاول.");
 
         var failed = false;
         try
         {
-            return await SignInAsync(username, password, () => failed = true, ct);
+            return await SignInAsync(username, password, clientAddress, () => failed = true, ct);
         }
-        finally { guard.Release(clientAddress, failed); }
+        finally { guard.Release(key, failed); }
     }
 
     private async Task<AuthResult> SignInAsync(
-        string username, string password, Action markFailed, CancellationToken ct)
+        string username, string password, IPAddress? clientAddress, Action markFailed, CancellationToken ct)
     {
+        // 🔐 من خارج الشبكة المسموح لها (ADR-071): رسالةُ الفشل واحدةٌ مهما كان السبب.
+        var rules = system.Network;
+        var outside = NetworkAccess.IsOutside(rules, clientAddress);
+        var rejected = outside ? NetworkAccess.LoginRejected(clientAddress) : LoginLockout.WrongCredentials;
+        if (outside) await watch.RecordAsync(NetworkWatch.Blocked, clientAddress, null);
+
         var user = await db.Users.Include(u => u.AssignedCompanies).FirstOrDefaultAsync(u => u.Username == username, ct);
-        if (user is null || !user.IsActive)
+        // 🔴 **وغيرُ المصرّح له من بعيد يُعامَل كالاسم المجهول تماماً — قبل فحص كلمته**: فلا تُخمَّن من الخارج كلمةُ
+        //    حسابٍ لا يدخل من الخارج أصلاً، ولا يُقفل عليه حسابُه.
+        if (user is null || !user.IsActive || (outside && !NetworkAccess.IsRemoteUser(rules, user.Username)))
         {
             // 🔐 **الاسم المجهول والمعطَّل يُعاملان كالموجود**: القفل نفسه والرسالة نفسها **والزمن نفسه** —
             //    وإلا عرف المهاجم أيُّ الأسماء حقيقيّ من الفرق وحده.
@@ -68,7 +79,7 @@ public sealed class AuthService(
                 throw new ForbiddenException(LoginLockout.Message(decoy));
             hasher.VerifyNothing(password);
             guard.UnknownFailed(username);
-            throw new ValidationException(LoginLockout.WrongCredentials);
+            throw new ValidationException(rejected);
         }
 
         if (LoginLockout.IsLocked(user.LockedUntil, DateTime.UtcNow))
@@ -81,7 +92,7 @@ public sealed class AuthService(
         {
             markFailed();
             await RegisterFailureAsync(user, ct);
-            throw new ValidationException(LoginLockout.WrongCredentials);
+            throw new ValidationException(rejected);
         }
 
         // ⏸️ **النظام موقوف (ADR-050) — والفحص بعد كلمة المرور لا قبلها** (`SystemAccess.RejectsSignIn`):
@@ -99,7 +110,7 @@ public sealed class AuthService(
         return result;
     }
 
-    public async Task<AuthResult> RefreshAsync(string refreshToken, CancellationToken ct = default)
+    public async Task<AuthResult> RefreshAsync(string refreshToken, IPAddress? clientAddress, CancellationToken ct = default)
     {
         var hash = tokens.HashRefreshToken(refreshToken);
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
@@ -116,6 +127,10 @@ public sealed class AuthService(
         var lockdown = system.Lockdown;
         if (SystemAccess.RejectsSignIn(lockdown.Active, user.Role))
             throw new ServiceUnavailableException(lockdown.Message ?? SystemAccess.DefaultLockdownMessage);
+
+        // 🔐 والعنوان كذلك **قبل التدوير** (ADR-071): مَن أخذ حاسبته إلى بيته يُمنع هناك، ويعود إلى المكتب بجلسته نفسها.
+        if (NetworkAccess.Decide(system.Network, clientAddress, user.Username) == NetworkVerdict.Blocked)
+            throw new NetworkBlockedException(NetworkAccess.BlockedMessage(clientAddress));
 
         stored.RevokedAt = DateTime.UtcNow;          // تدوير الرمز
         var result = await IssueAsync(user, ct);

@@ -28,6 +28,10 @@ if (args.Length > 0 && args[0].Equals("generate-secrets", StringComparison.Ordin
 if (args.Length > 0 && args[0].Equals("maintenance", StringComparison.OrdinalIgnoreCase))
     return MaintenanceCommand.Run(args);
 
+// وأمر الطوارئ للقائمة البيضاء (ADR-071): مَن أُقفل خارج النظام يوقفها من السيرفر.
+if (args.Length > 0 && args[0].Equals("network", StringComparison.OrdinalIgnoreCase))
+    return NetworkCommand.Run(args);
+
 var builder = WebApplication.CreateBuilder(args);
 
 // تشغيل كخدمة ويندوز على السيرفر (تبدأ مع الإقلاع وتتعافى من التعطّل تلقائياً).
@@ -221,6 +225,8 @@ else
 app.UseCors("all");
 app.UseRateLimiter();
 app.UseAuthentication();
+// 🔐 القائمة البيضاء (ADR-071) — تعمل للجميع حتى السوبر أدمن، والسيرفر نفسه مسموحٌ دائماً.
+app.UseMiddleware<NetworkAccessMiddleware>();
 // ⏸️ **بعد المصادقة** ليعرف مَن الطالب — السوبر أدمن وحده يمرّ أثناء الإيقاف (ADR-050).
 //    و**بعد CORS** ليقرأ المتصفّح ردَّ 503 برسالته لا خطأ شبكةٍ غامضاً.
 app.UseMiddleware<LockdownMiddleware>();

@@ -56,6 +56,12 @@ public interface ISystemControl
     /// <summary>يحذف نصّاً محفوظاً. يعيد <c>false</c> إن لم يوجد.</summary>
     bool RemoveSavedText(SavedTextKind kind, string text);
 
+    /// <summary>القائمة البيضاء للعناوين (ADR-071).</summary>
+    NetworkRules Network { get; }
+
+    /// <summary>يحفظ قواعد <b>سبق التحقّق منها</b> بـ<see cref="NetworkAccess.Validate"/>.</summary>
+    void SetNetwork(NetworkRules rules);
+
     /// <summary>دقائق الخمول قبل قفل الشاشة — <c>0</c> متوقّف (ADR-069).</summary>
     int IdleLockMinutes { get; }
 
@@ -95,6 +101,13 @@ public sealed class SystemControl : ISystemControl
 
     public LockdownState Lockdown { get { lock (_gate) return _doc.Lockdown; } }
     public AnnouncementState Announcement { get { lock (_gate) return _doc.Announcement; } }
+
+    public NetworkRules Network { get { lock (_gate) return _doc.Network ?? NetworkRules.Default; } }
+
+    public void SetNetwork(NetworkRules rules)
+    {
+        lock (_gate) Save(_doc with { Network = rules });
+    }
 
     public int IdleLockMinutes { get { lock (_gate) return IdleLock.Resolve(_doc.IdleLockMinutes); } }
 
@@ -235,7 +248,8 @@ public sealed class SystemControl : ISystemControl
         AnnouncementState Announcement,
         List<string> SavedLockdownTexts,
         List<string> SavedAnnouncementTexts,
-        int? IdleLockMinutes = null)
+        int? IdleLockMinutes = null,
+        NetworkRules? Network = null)
     {
         public static readonly Document Empty = new(LockdownState.Off, AnnouncementState.Hidden, [], []);
 
@@ -245,6 +259,8 @@ public sealed class SystemControl : ISystemControl
             Announcement ?? AnnouncementState.Hidden,
             SavedLockdownTexts ?? [],
             SavedAnnouncementTexts ?? [],
-            IdleLockMinutes);
+            IdleLockMinutes,
+            Network is null ? null : new NetworkRules(Network.Mode,
+                [.. (Network.Entries ?? []).Where(e => !string.IsNullOrWhiteSpace(e?.Value))], Network.RemoteUsers ?? []));
     }
 }
