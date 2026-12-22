@@ -757,6 +757,21 @@ class ApiClient {
     return q;
   }
 
+  /// تقرير الترقيم (ADR-070) — [show]: `Attention` · `Gaps` · `Deleted` · `Reused` · `Manual` · `All`.
+  Future<NumberingReport> numberingReport({required String kind, int? year, String show = 'Attention'}) async =>
+      NumberingReport.fromJson(await _get('/reports/numbering', query: {'kind': kind, 'year': ?year, 'show': show}));
+
+  Future<Uint8List> numberingFile(String format, {required String kind, int? year, String show = 'Attention'}) async {
+    try {
+      final res = await _dio.get<List<int>>('/reports/numbering/$format',
+          queryParameters: {'kind': kind, 'year': ?year, 'show': show},
+          options: Options(responseType: ResponseType.bytes));
+      return Uint8List.fromList(res.data ?? <int>[]);
+    } on DioException catch (e) {
+      throw _map(e);
+    }
+  }
+
   Future<OutgoingDetailReport> outgoingDetailReport(
           {DateTime? from, DateTime? to, int? entityId, String? status}) async =>
       OutgoingDetailReport.fromJson(

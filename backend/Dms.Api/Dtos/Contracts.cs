@@ -616,6 +616,15 @@ public sealed record LabeledValueDto(string Value, string Label);
 /// <summary>مفردات السجلّ المعروفة — يملأ بها العميلُ قائمتَي الفلترة بلا تخمين ولا تثبيتٍ يشيخ.</summary>
 public sealed record AuditVocabularyDto(List<LabeledValueDto> Actions, List<LabeledValueDto> Entities);
 
+// ----------------- تقرير الترقيم (ADR-070) -----------------
+public sealed record NumberingRowDto(
+    int From, int To, NumberingLineType Type, bool Reused, string Number, string Status,
+    string? Title, string? EntityName, DateTime? Date, string? Who, DateTime? At, string? Note);
+
+/// <param name="Total">كلُّ المطابق — وقد يزيد على <paramref name="Rows"/> المعروض.</param>
+public sealed record NumberingReportDto(
+    NumberingKind Kind, int Year, List<int> Years, NumberingSummary Summary, int Total, List<NumberingRowDto> Rows);
+
 // ----------------- التقارير التفصيلية -----------------
 public sealed record OutgoingDetailRowDto(
     int OutgoingId, string Number, DateTime Date, string Subject, string EntityName,

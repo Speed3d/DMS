@@ -137,6 +137,15 @@ class SessionState {
   /// يمنعه الخادم أسوأ من واجهةٍ تحجب**.
   bool get canSeeTasksReport => hasModule('Reports') && canSeeTasks;
 
+  /// تقرير الترقيم (ADR-070): قسم التقارير **مع** قسم الصادر أو الوارد، **والمدير فأعلى** —
+  /// لأنه يكشف الكتب المحذوفة كالسلة. مرآةُ حارس `NumberingReportService`.
+  bool get canSeeNumberingReport => numberingKinds.isNotEmpty;
+
+  /// أنواع التقرير المتاحة لهذا المستخدم في الشركة الفعّالة.
+  List<String> get numberingKinds => const ['SuperAdmin', 'President', 'Manager'].contains(auth?.role) && hasModule('Reports')
+      ? [for (final m in const ['Outgoing', 'Incoming']) if (hasModule(m)) m]
+      : const [];
+
   SessionState copyWith({AuthResult? auth, int? activeCompanyId, bool? loaded, bool? bypassCompanySelection, bool clearAuth = false, bool clearCompany = false}) =>
       SessionState(
         auth: clearAuth ? null : (auth ?? this.auth),

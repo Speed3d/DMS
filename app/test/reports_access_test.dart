@@ -116,7 +116,7 @@ void main() {
     Finder tabNamed(String t) =>
         find.descendant(of: find.byType(TabBar), matching: find.text(t));
 
-    testWidgets('سوبر أدمن بكل الأقسام: أربعة تبويبات **بلا المالي**', (tester) async {
+    testWidgets('سوبر أدمن بكل الأقسام: خمسة تبويبات **بلا المالي**', (tester) async {
       await pumpReports(tester, sessionWith(modules: kAllModules, role: 'SuperAdmin'));
       expect(tabNamed('الصادر التفصيلي'), findsOneWidget);
       expect(tabNamed('الأرشيف التفصيلي'), findsOneWidget);
@@ -124,16 +124,17 @@ void main() {
       expect(tabNamed('النشاط'), findsOneWidget);
       // 🔴 المالي مخفيّ بقرار المالك — تقريران يقولان الشيء نفسه أسوأ من واحد.
       expect(find.text('المالي'), findsNothing);
-      expect(find.byType(Tab), findsNWidgets(4));
+      expect(tabNamed('الترقيم'), findsOneWidget);
+      expect(find.byType(Tab), findsNWidgets(5));
     });
 
-    testWidgets('🔐 رئيس بكل الأقسام: ثلاثة — **لا نشاط**', (tester) async {
+    testWidgets('🔐 رئيس بكل الأقسام: أربعة — **لا نشاط**', (tester) async {
       await pumpReports(tester, sessionWith(modules: kAllModules, role: 'President'));
       expect(tabNamed('الصادر التفصيلي'), findsOneWidget);
       expect(tabNamed('الأرشيف التفصيلي'), findsOneWidget);
       expect(tabNamed('المهام'), findsOneWidget);
       expect(tabNamed('النشاط'), findsNothing);
-      expect(find.byType(Tab), findsNWidgets(3));
+      expect(find.byType(Tab), findsNWidgets(4));
     });
 
     // 🔐 **حدّ تقرير المهام المزدوج — والقارئ محجوبٌ ولو مُنح القسمين** (الدفعة ٧).
@@ -158,9 +159,9 @@ void main() {
       expect(find.text('تقرير المهام'), findsOneWidget);
     });
 
-    testWidgets('مدير بالتقارير والصادر: تبويبٌ واحد بلا شريط', (tester) async {
+    testWidgets('موظف بالتقارير والصادر: تبويبٌ واحد بلا شريط', (tester) async {
       // تبويبٌ واحد لا يستحقّ شريط تبويبات — تُعرض الشاشة مباشرةً.
-      await pumpReports(tester, sessionWith(modules: ['Reports', 'Outgoing'], role: 'Manager'));
+      await pumpReports(tester, sessionWith(modules: ['Reports', 'Outgoing'], role: 'Employee'));
       expect(find.byType(TabBar), findsNothing);
       expect(find.text('الأرشيف التفصيلي'), findsNothing);
       expect(find.text('النشاط'), findsNothing);

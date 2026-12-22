@@ -249,6 +249,36 @@ public sealed class ReportsController(IReportService reports) : ControllerBase
         => new(status, priority, departmentId, assignedTo, createdBy,
                dueFrom, dueTo, isOverdue, mineOnly, search);
 
+    // ══════════════════ تقرير الترقيم (ADR-070) ══════════════════
+    //
+    // 🔐 **حدُّه في الخدمة**: القسم يتبع `kind` (الصادر أو الوارد)، فوسمٌ ثابت على النقطة لا يكفي — ومعه
+    //    **المدير فأعلى** لأنه يكشف الكتب المحذوفة. والنقاط الثلاث تمرّ بالحارس نفسه.
+
+    /// <summary>كلُّ رقمٍ في السنة وتفسيرُه: فجوة · محذوف · معاد استعماله · يدوي.</summary>
+    [HttpGet("numbering")]
+    public async Task<ActionResult<NumberingReportDto>> Numbering(
+        [FromServices] INumberingReportService numbering, [FromQuery] NumberingKind kind = NumberingKind.Outgoing,
+        [FromQuery] int? year = null, [FromQuery] NumberingShow show = NumberingShow.Attention, CancellationToken ct = default)
+    {
+        var r = await numbering.BuildAsync(kind, year, show, ct);
+        return new NumberingReportDto(r.Kind, r.Year, r.Years, r.Summary, r.Rows.Count,
+            r.Rows.Take(NumberingAudit.ScreenRows).Select(x => new NumberingRowDto(
+                x.From, x.To, x.Type, x.Reused, x.Number, x.Status, x.Title, x.EntityName, x.Date, x.Who, x.At, x.Note)).ToList());
+    }
+
+    [HttpGet("numbering/pdf")]
+    public async Task<IActionResult> NumberingPdf(
+        [FromServices] INumberingReportService numbering, [FromQuery] NumberingKind kind = NumberingKind.Outgoing,
+        [FromQuery] int? year = null, [FromQuery] NumberingShow show = NumberingShow.Attention, CancellationToken ct = default)
+        => File(await numbering.PdfAsync(kind, year, show, ct), "application/pdf");
+
+    [HttpGet("numbering/excel")]
+    public async Task<IActionResult> NumberingExcel(
+        [FromServices] INumberingReportService numbering, [FromQuery] NumberingKind kind = NumberingKind.Outgoing,
+        [FromQuery] int? year = null, [FromQuery] NumberingShow show = NumberingShow.Attention, CancellationToken ct = default)
+        => File(await numbering.ExcelAsync(kind, year, show, ct),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
     /// <summary>مفردات سجلّ التدقيق (الأفعال والأنواع) بعربيّتها — لتملأ قوائم الفلترة.</summary>
     /// <remarks>
     /// 🔴 **تُقرأ من `AuditLabels` لا من القاعدة**: قائمةٌ مبنيّة على `DISTINCT` من السجلّ

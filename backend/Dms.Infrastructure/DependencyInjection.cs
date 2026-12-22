@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<RecycleBin.IRecycleBinService, RecycleBin.RecycleBinService>();   // ADR-068
         services.AddScoped<IAttachmentService, AttachmentService>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<INumberingReportService, NumberingReportService>();
         services.AddScoped<IEmployeeService, EmployeeService>();
         services.AddScoped<IPayrollService, PayrollService>();
         services.AddScoped<ILeaveService, LeaveService>();

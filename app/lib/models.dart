@@ -1839,6 +1839,43 @@ class NumberingInfoModel {
       );
 }
 
+// ─────────────── تقرير الترقيم (ADR-070) ───────────────
+
+class NumberingRow {
+  /// `Used` · `Gap` · `Deleted` · `Former`.
+  final String type;
+  final bool reused;
+  final String number, status;
+  final String? title, entityName, who, note;
+  final DateTime? date; // تقويميّ — لا يُحوَّل
+  final DateTime? at;
+
+  NumberingRow.fromJson(Map<String, dynamic> j)
+      : type = j['type'] ?? '', reused = j['reused'] == true, number = j['number'] ?? '', status = j['status'] ?? '',
+        title = j['title'], entityName = j['entityName'], who = j['who'], note = j['note'],
+        date = j['date'] == null ? null : DateTime.tryParse(j['date']),
+        at = j['at'] == null ? null : parseInstant(j['at']);
+}
+
+class NumberingReport {
+  final int year;
+  final List<int> years;
+  final int? first, last;
+  final int counter, used, gaps, deleted, reused, manual;
+
+  /// كلُّ المطابق — وقد يزيد على [rows] المعروض.
+  final int total;
+  final List<NumberingRow> rows;
+
+  NumberingReport.fromJson(Map<String, dynamic> j)
+      : year = j['year'], years = List<int>.from(j['years'] ?? const []),
+        first = j['summary']['first'], last = j['summary']['last'], counter = j['summary']['counter'] ?? 0,
+        used = j['summary']['used'] ?? 0, gaps = j['summary']['gaps'] ?? 0, deleted = j['summary']['deleted'] ?? 0,
+        reused = j['summary']['reused'] ?? 0, manual = j['summary']['manual'] ?? 0,
+        total = j['total'] ?? 0,
+        rows = [for (final r in (j['rows'] as List? ?? const [])) NumberingRow.fromJson(r)];
+}
+
 // ─────────────── سلة المحذوفات (ADR-068) ───────────────
 
 class RecycleItem {

@@ -328,7 +328,7 @@ public sealed class OutgoingService(
                 pendingPdfKey = await storage.SaveAsync($"{book.Number}.pdf", render.Pdf, ct);
                 book.GeneratedPdfBlobKey = pendingPdfKey;
 
-                var manualNote = manualSerial.HasValue ? " (ترقيم يدوي)" : "";
+                var manualNote = manualSerial.HasValue ? NumberingAudit.ManualNote : "";   // يقرؤه تقرير الترقيم (ADR-070)
                 audit.Add("Approve", nameof(OutgoingBook), id.ToString(), $"اعتماد ورقم {book.Number}{manualNote}", book.CompanyId);
                 Log(book, OutgoingActions.Approved, $"اعتماد برقم {book.Number}{manualNote}");
 
