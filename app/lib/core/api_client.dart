@@ -887,11 +887,13 @@ class ApiClient {
       NetworkAccessInfo.fromJson(await _get('/system/network') as Map<String, dynamic>);
 
   Future<NetworkAccessInfo> setNetworkAccess(
-          {required String mode, required List<NetworkEntryInfo> entries, required List<String> remoteUsers}) async =>
+          {required String mode, required List<NetworkEntryInfo> entries, required List<String> remoteUsers,
+          bool? autoOffice}) async =>
       NetworkAccessInfo.fromJson(await _put('/system/network', {
         'mode': mode,
         'entries': [for (final e in entries) {'value': e.value, 'note': e.note}],
         'remoteUsers': remoteUsers,
+        if (autoOffice != null) 'autoOffice': autoOffice,
       }) as Map<String, dynamic>);
 
   /// مدّة قفل الشاشة العامّة بالدقائق — `0` يوقفه (ADR-069).

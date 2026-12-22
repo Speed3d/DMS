@@ -82,7 +82,7 @@ class BtFormulaBar extends StatelessWidget {
               focusNode: f.focus,
               // المعادلة تُقرأ من اليسار كالإكسل — حروف الأعمدة والأرقام والعمليات لاتينية
               textDirection: TextDirection.ltr,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
+              style: const TextStyle(fontFamily: 'monospace', fontFamilyFallback: ['Cairo'], fontSize: 14),
               onSubmitted: (_) => hub.applyFormula(),
               // 🔴 النقر على خليةٍ يُدرج مرجعها — فلا يفقد الحقل تركيزه بالنقر خارجه
               onTapOutside: (_) {},

@@ -986,7 +986,7 @@ class _Row extends StatelessWidget {
         : 'يعمل أيضاً في «${row.otherCompanyName}» — لم تصرف له بعد';
 
     final state = switch (row) {
-      _ when row.isStale => '⚠️ صرفت له تلك الشركة **بعد** قرارك — أعِد الحسم',
+      _ when row.isStale => '⚠️ صرفت له تلك الشركة بعد قرارك — أعِد الحسم',
       _ when row.needsDecision => 'لم يُحسم',
       _ when row.decision == 'PaidByOtherCompany' => '✓ مستثنى — مدفوع من الخارج',
       _ => '✓ يُصرف من هنا',

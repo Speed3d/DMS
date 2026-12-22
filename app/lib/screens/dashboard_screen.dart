@@ -506,7 +506,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 children: [
                   Text(
                     value,
-                    style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, fontFamily: 'Tahoma', letterSpacing: -0.5),
+                    style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, fontFamily: 'Cairo', letterSpacing: -0.5),
                   ),
                   const SizedBox(height: 4),
                   Text(

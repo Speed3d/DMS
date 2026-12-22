@@ -10,18 +10,19 @@
 param(
     [string]$Domain   = "dms.denland.net",
     [string]$DbServer = ".\SQLEXPRESS",
-    [string]$DbName   = "DmsTrial"
+    [string]$DbName   = "DmsTrial",
+    [int]$ApiPort     = 5080,
+    [switch]$Regenerate          # يولّد أسراراً جديدة ولو وُجدت — 🔴 يُبطل ختم كل كتابٍ سابق
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Host.UI.RawUI.WindowTitle = "DMS Toolkit - 04 الأسرار وقاعدة البيانات"
 
 # كشف حساب ومثيل خدمة SQL الفعلي تلقائياً
-$sqlSvc = Get-Service | Where-Object { $_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*' } | Select-Object -First 1
-$sqlAccount = if ($sqlSvc -and $sqlSvc.Name -ne 'MSSQLSERVER') { "NT SERVICE\$($sqlSvc.Name)" } else { "NT SERVICE\MSSQLSERVER" }
-$detectedDbServer = if ($sqlSvc) {
-    if ($sqlSvc.Name -eq 'MSSQLSERVER') { "." } else { ".\" + $sqlSvc.Name.Split('$')[1] }
-} else { $DbServer }
+. "$PSScriptRoot\_dms-common.ps1"
+$sqlSvc = Get-DmsSqlService $DbServer
+$sqlAccount = "NT SERVICE\$(if ($sqlSvc) { $sqlSvc.Name } else { 'MSSQLSERVER' })"
+$detectedDbServer = if ($sqlSvc) { Get-DmsSqlServer $sqlSvc } else { $DbServer }
 
 if ($DbServer -ne $detectedDbServer) {
     Write-Host "  ℹ تم التصحيح التلقائي لاسم خادم SQL حسب المثيل المثبت: $detectedDbServer (بدلاً من $DbServer)" -ForegroundColor Cyan
@@ -59,10 +60,14 @@ $genArgs = @(
     "--db-name",   $DbName,
     "--storage",   "C:\DMS\data\storage",
     "--backup",    "C:\DMS\data\backups",
+    "--url",       "http://localhost:$ApiPort",
     "--force"
 )
 
-& .\Dms.Api.exe $genArgs
+# 🔴 أسرارٌ موجودة تبقى: مفتاح الختم الجديد يجعل كل كتابٍ مطبوع سابقاً «مزوَّراً».
+if ((Test-Path "C:\DMS\api\appsettings.Production.json") -and -not $Regenerate) {
+    Write-Host "  ℹ ملف الأسرار موجود — يبقى كما هو (لتوليد غيره: -Regenerate)." -ForegroundColor Yellow
+} else { & .\Dms.Api.exe $genArgs }
 
 if (-not (Test-Path "C:\DMS\api\appsettings.Production.json")) {
     Write-Host "🔴 فشل توليد ملف appsettings.Production.json!" -ForegroundColor Red
@@ -114,7 +119,7 @@ try {
 }
 
 # 6. فحص الدخول محلياً لعزل المتغيرات
-Write-Host "`n[6/6] فحص الدخول محلياً على المنفذ 5080..." -ForegroundColor Green
+Write-Host "`n[6/6] فحص الدخول محلياً على المنفذ $ApiPort..." -ForegroundColor Green
 $proc2 = Start-Process -FilePath "C:\DMS\api\Dms.Api.exe" -PassThru -NoNewWindow
 Start-Sleep -Seconds 4
 
@@ -124,7 +129,7 @@ try {
     $adminPass = $cfg.Seed.AdminPassword
 
     $loginBody = @{ Username = $adminUser; Password = $adminPass } | ConvertTo-Json
-    $res = Invoke-RestMethod -Uri "http://localhost:5080/api/auth/login" -Method Post -ContentType "application/json" -Body $loginBody -TimeoutSec 10
+    $res = Invoke-RestMethod -Uri "http://localhost:$ApiPort/api/auth/login" -Method Post -ContentType "application/json" -Body $loginBody -TimeoutSec 10
 
     if ($res.accessToken) {
         Write-Host "  ✔ نجح فحص الدخول المحلي! طول التوكن: $($res.accessToken.Length)" -ForegroundColor Green

@@ -16,10 +16,15 @@ public enum NetworkMode
 public sealed record NetworkEntry(string Value, string? Note);
 
 /// <param name="RemoteUsers">أسماء مستخدمين يدخلون <b>من أيّ مكان</b> — لمَن يعمل خارج المكتب.</param>
-public sealed record NetworkRules(NetworkMode Mode, List<NetworkEntry> Entries, List<string> RemoteUsers)
+/// <param name="Office">عنوان المكتب الذي يعرفه السيرفر وحده (ADR-073) — <c>null</c> متوقّف.</param>
+public sealed record NetworkRules(NetworkMode Mode, List<NetworkEntry> Entries, List<string> RemoteUsers, OfficeAddress? Office = null)
 {
     public static readonly NetworkRules Default = new(NetworkMode.Off, [], []);
 }
+
+/// <summary>عنوان خطّ إنترنت المكتب كما يراه العالم — <b>السيرفر داخل المكتب، فعنوانُه عنوانُهم</b> (ADR-073).</summary>
+/// <param name="Current">v4 مفرد، ومعه شبكة v6 ‎/64 إن وُجدت.</param>
+public sealed record OfficeAddress(List<string> Current, DateTime? ChangedAtUtc);
 
 public enum NetworkVerdict { Allowed, WouldBlock, Blocked }
 
@@ -122,12 +127,42 @@ public static class NetworkAccess
         var ip = Normalize(address);
         if (IPAddress.IsLoopback(ip)) return true;
         var bytes = ip.GetAddressBytes();
-        foreach (var e in rules.Entries)
+        // «المكتب مسموح» يشمل مَن دخل من شبكته الداخلية مباشرةً. والعنوان الخاصّ لا يأتي من الإنترنت أبداً.
+        if (rules.Office is not null && IsPrivate(ip)) return true;
+        foreach (var value in rules.Entries.Select(e => e.Value).Concat(rules.Office?.Current ?? []))
         {
-            try { if (Parse(e.Value.Trim())?.Range.Contains(bytes) == true) return true; }
+            try { if (Parse(value.Trim())?.Range.Contains(bytes) == true) return true; }
             catch (ValidationException) { /* سطرٌ كُتب باليد خطأً */ }
         }
         return false;
+    }
+
+    /// <summary>عنوانٌ داخليّ (192.168… · 10… · 172.16–31 · fd… · fe80…).</summary>
+    public static bool IsPrivate(IPAddress address)
+    {
+        var ip = Normalize(address);
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6) return ip.IsIPv6UniqueLocal || ip.IsIPv6LinkLocal;
+        var b = ip.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+    }
+
+    /// <summary>
+    /// عناوين المكتب بعد فحصٍ جديد، أو <c>null</c> إن لم يتغيّر شيء (ADR-073).
+    /// </summary>
+    /// <remarks>
+    /// 🔴 <b>فشلُ الفحص لا يمحو ما نعرفه</b>: انقطاعُ دقيقةٍ كان سيمنع المكتب كلَّه بعد عودته. والقديم يُستبدل ولا يُضاف
+    /// إليه: عنوانٌ تركناه صار لزبونٍ آخر. و v6 الغائب يُسقَط مع تغيّر v4 وحده — فغيابُه لحظةً ليس تغيّراً.
+    /// </remarks>
+    public static List<string>? NextOffice(IReadOnlyList<string> known, IPAddress? v4, IPAddress? v6)
+    {
+        static string? Public(IPAddress? a) => a is null || IsPrivate(a) ? null : Suggest(a);
+        string? n4 = Public(v4), n6 = Public(v6);
+        if (n4 is null && n6 is null) return null;
+        var old4 = known.FirstOrDefault(x => !x.Contains(':'));
+        var old6 = known.FirstOrDefault(x => x.Contains(':'));
+        var moved = n4 is not null && n4 != old4;
+        var next = new[] { n4 ?? old4, n6 ?? (moved ? null : old6) }.OfType<string>().ToList();
+        return next.SequenceEqual(known) ? null : next;
     }
 
     public static bool IsRemoteUser(NetworkRules rules, string? username)
@@ -159,7 +194,7 @@ public static class NetworkAccess
         }
         var users = rules.RemoteUsers.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var clean = new NetworkRules(rules.Mode, entries, users);
+        var clean = new NetworkRules(rules.Mode, entries, users, rules.Office);
 
         // 🔴 حارسُ قفل النفس: مَن يحفظ يجب أن يبقى داخلاً بعد الحفظ.
         if (clean.Mode == NetworkMode.Enforce && Decide(clean, callerAddress, callerName) != NetworkVerdict.Allowed)

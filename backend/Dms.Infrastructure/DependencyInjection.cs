@@ -72,6 +72,9 @@ public static class DependencyInjection
         //    لأن مسار ملفّه يُشتقّ من إعداد التخزين؛ والمراقب هنا يلتقط أمر الطوارئ على السيرفر.
         services.AddHostedService<SystemControlWatcher>();
         services.AddSingleton<NetworkWatch>();   // ADR-071
+        services.AddSingleton<OfficeAddressProbe>();   // عنوان المكتب المتغيّر (ADR-073)
+        services.AddSingleton<OfficeAddressWatcher>();
+        services.AddHostedService(sp => sp.GetRequiredService<OfficeAddressWatcher>());
         // 🛡️ منع إنشاء الكتاب نفسه مرّتين بعد انقطاع (ADR-051).
         services.AddScoped<IIdempotencyService, IdempotencyService>();
         services.AddScoped<IBackupService, BackupService>();

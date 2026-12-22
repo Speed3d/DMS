@@ -3,6 +3,7 @@ using Dms.Api.Middleware;
 using Dms.Domain;
 using Dms.Infrastructure.Auth;
 using Dms.Infrastructure.Jobs;
+using Dms.Infrastructure.Lan;
 using Dms.Infrastructure.Persistence;
 using Dms.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -19,6 +20,9 @@ public class SystemController(
     ILogger<SystemController> logger,
     IMaintenanceState maintenance,
     ISystemControl system,
+    OfficeAddressProbe probe,
+    OfficeAddressWatcher office,
+    LanCertificate lan,
     IAuditService audit,
     ICurrentUser current,
     IAuthService auth,
@@ -151,7 +155,8 @@ public class SystemController(
     public async Task<NetworkAccessResponse> SetNetwork(SetNetworkRequest req, CancellationToken ct)
     {
         var before = system.Network;
-        var after = NetworkAccess.Validate(new NetworkRules(req.Mode, req.Entries ?? [], req.RemoteUsers ?? []),
+        var office = req.AutoOffice switch { null => before.Office, false => null, true => before.Office ?? await OfficeNowAsync(ct) };
+        var after = NetworkAccess.Validate(new NetworkRules(req.Mode, req.Entries ?? [], req.RemoteUsers ?? [], office),
             ClientAddress.Of(HttpContext), User.Identity!.Name);
 
         var known = await db.Users.IgnoreQueryFilters().Where(u => after.RemoteUsers.Contains(u.Username))
@@ -162,6 +167,12 @@ public class SystemController(
         system.SetNetwork(after);
         audit.Add("NetworkAccessChanged", NetworkWatch.Entity, null, Limit(
             $"{NetworkAccess.ModeLabel(before.Mode)} ← {NetworkAccess.ModeLabel(after.Mode)}"
+            + ((before.Office is null, after.Office is null) switch
+            {
+                (true, false) => $" · عنوان المكتب تلقائيّ: {string.Join("، ", after.Office!.Current)}",
+                (false, true) => " · أُوقف عنوان المكتب التلقائيّ",
+                _ => "",
+            })
             + Diff("أُضيف", after.Entries.Select(e => e.Value).Except(before.Entries.Select(e => e.Value)))
             + Diff("أُزيل", before.Entries.Select(e => e.Value).Except(after.Entries.Select(e => e.Value)))
             + Diff("صُرّح من أيّ مكان", after.RemoteUsers.Except(before.RemoteUsers))
@@ -171,6 +182,14 @@ public class SystemController(
 
         static string Diff(string what, IEnumerable<string> items) => string.Join("، ", items) is { Length: > 0 } s ? $" · {what}: {s}" : "";
         static string Limit(string s) => s.Length > 2000 ? s[..2000] : s;
+    }
+
+    /// <summary>العنوان الآن — <b>ولا تفعيلَ بلا عنوان</b>: وعدٌ بأن المكتب مسموحٌ وهو ليس كذلك.</summary>
+    private async Task<OfficeAddress> OfficeNowAsync(CancellationToken ct)
+    {
+        var (v4, v6) = await probe.AskAsync(ct);
+        return NetworkAccess.NextOffice([], v4, v6) is { } found ? new OfficeAddress(found, DateTime.UtcNow)
+            : throw new ValidationException("تعذّرت معرفة عنوان إنترنت المكتب الآن — تأكّد من اتصال السيرفر بالإنترنت وأعد المحاولة.");
     }
 
     private async Task<NetworkAccessResponse> NetworkViewAsync(CancellationToken ct)
@@ -198,7 +217,9 @@ public class SystemController(
 
         return new(rules.Mode, rules.Entries, rules.RemoteUsers, NetworkAccess.Show(address),
             NetworkAccess.IsListed(rules, address), NetworkAccess.Suggest(address),
-            users.Select(u => new NetworkUserDto(u.Username, u.FullName, u.Role)).ToList(), recent);
+            users.Select(u => new NetworkUserDto(u.Username, u.FullName, u.Role)).ToList(), recent,
+            rules.Office is not null, rules.Office?.Current ?? [], rules.Office?.ChangedAtUtc, office.LastSeenUtc,
+            lan.Options.Enabled ? new LanAccessDto(lan.Options.Port, lan.Host, LanCertificate.LocalAddresses(), lan.ExpiresAt, lan.LastError) : null);
     }
 
     /// <summary>يحفظ نصّاً لاستعماله لاحقاً (نصوص الإيقاف منفصلةٌ عن نصوص الشريط).</summary>

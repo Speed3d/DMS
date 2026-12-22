@@ -37,6 +37,8 @@ function Show-Menu {
     Write-Host "  [11] 🔒 [أمان] حالة قفل مجلدات C:\DMS (11-trial-secure-folders.ps1)" -ForegroundColor Green
     Write-Host "  [12] 🔒 [أمان] قفل مجلدات C:\DMS الآن (يتراجع وحده إن تعطّل شيء)" -ForegroundColor Green
     Write-Host "  [13] 🌐 [أمان] فحص بوابة Cloudflare Access واستثناء الباركود (من خارج المكتب)" -ForegroundColor Green
+    Write-Host "  [14] 🏢 الدخول المباشر من شبكة المكتب — تشغيل (15-lan-access.ps1)" -ForegroundColor Green
+    Write-Host "  [15] 💻 [جهاز التطوير] بناء DMS-Setup.exe بعد المرحلة 1 (16-build-setup.ps1)" -ForegroundColor Blue
     Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  [H] 🌐 فتح الكتالوج الرسومي في المتصفح (DMS_Deploy_Wizard.html)" -ForegroundColor Magenta
     Write-Host "  [Q] 🚪 خروج" -ForegroundColor Gray
@@ -63,6 +65,8 @@ do {
         "11" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\11-trial-secure-folders.ps1" -Action Status }
         "12" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\11-trial-secure-folders.ps1" -Action Apply }
         "13" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\12-check-cloudflare-access.ps1" }
+        "14" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\15-lan-access.ps1" -Action On }
+        "15" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\16-build-setup.ps1" }
         "H" { Start-Process "$PSScriptRoot\DMS_Deploy_Wizard.html" }
         "Q" { break }
         default { Write-Host "خيار غير صالح! اضغط Enter..." -ForegroundColor Red }

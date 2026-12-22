@@ -23,13 +23,14 @@ $x=@(
  @('gaps',"-AdminPwd $P -Base $B -Db '$D'"),@('version',"-AdminPwd $P -Base $B -Db '$D'"),@('outgoing-log',"-AdminPwd $P -Base $B -Db '$D'"),@('outgoing-tables',"-AdminPwd $P -Base $B -Db '$D'"),
  @('numbering',"-AdminPwd $P -Base $B -Db '$D'"),@('numbering-report',"-AdminPwd $P -Base $B -Db '$D'"),@('search',"-AdminPwd $P -Base $B -Db '$D'"),@('recycle-bin',"-AdminPwd $P -Base $B -Db '$D'"),@('security',"-AdminPwd $P -Base $B -Db '$D'"),
  @('lockdown',"-AdminPwd $P -Base $B -Db '$D' -StateFile '$work\state.json' -ApiDll '$Dll'"),@('drafts',"-AdminPwd $P -Base $B -Db '$D'"),
- @('password-change',"-AdminPwd $P -Base $B -Db '$D'"),@('idle-lock',"-AdminPwd $P -Base $B -Db '$D'"),@('network',"-AdminPwd $P -Base $B -Root http://localhost:$Port -Db '$D' -StateFile '$work\state.json' -ApiDll '$Dll'"),@('backup-upload',"-AdminPwd $P -Base $B -BackupDir '$work\Backups'"),@('backup-encryption',"-AdminPwd $P -Base $B -Db '$D' -Work '$work' -Tool '$root\Dms.BackupTool\bin\pub\DMS-Decrypt.exe'"),@('backup-restore',"-AdminPwd $P -BaseUrl $B"))
+ @('password-change',"-AdminPwd $P -Base $B -Db '$D'"),@('idle-lock',"-AdminPwd $P -Base $B -Db '$D'"),@('network',"-AdminPwd $P -Base $B -Root http://localhost:$Port -Db '$D' -StateFile '$work\state.json' -ApiDll '$Dll'"),@('office-lan',"-AdminPwd $P -Base $B -Db '$D' -ApiDll '$Dll'"),@('backup-upload',"-AdminPwd $P -Base $B -BackupDir '$work\Backups'"),@('backup-encryption',"-AdminPwd $P -Base $B -Db '$D' -Work '$work' -Tool '$root\Dms.BackupTool\bin\pub\DMS-Decrypt.exe'"),@('backup-restore',"-AdminPwd $P -BaseUrl $B"))
 if($Only){ $k=$Only.Split(','); $x=@($x | ? { $k -contains $_[0] }) }
 foreach($i in $x){ $sw=[Diagnostics.Stopwatch]::StartNew(); $log="$work\$($i[0]).log"
   powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; & '$e\$($i[0])-e2e.ps1' $($i[1]); exit `$LASTEXITCODE" *> $log; $c=$LASTEXITCODE
   $t=Get-Content $log -Encoding Unicode; $ok=@($t|?{$_ -match '\[نجح\]|\[OK\]|✅|✔'}).Count; $bad=@($t|?{$_ -match '\[فشل\]'})
   "{0,-16} exit={1} ok={2} fail={3} {4:n0}s | {5}" -f $i[0],$c,$ok,$bad.Count,$sw.Elapsed.TotalSeconds,(($t|?{$_ -match 'نجح *:|نجح ·|النتيجة|فشل *:'}|select -Last 2) -join ' / ')
   if(-not $ok -and -not $bad){ "  [فشل] $($i[0]) لم يفحص شيئاً — السجلّ: $log" }   # سكربتٌ لم يعمل أصلاً ليس نجاحاً
+  if($c -ne 0 -and -not $bad){ "  [فشل] $($i[0]) توقّف قبل نهايته (رمز $c) — السجلّ: $log" }   # سقط في منتصفه بلا سطر فشل
   $bad | select -First 8 }
 Stop-Process -Id $srv.Id -Force
 'DONE'

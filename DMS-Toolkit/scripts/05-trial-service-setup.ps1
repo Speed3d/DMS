@@ -7,6 +7,8 @@
 #>
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. "$PSScriptRoot\_dms-common.ps1"
+$apiPort = Get-DmsApiPort
 $Host.UI.RawUI.WindowTitle = "DMS Toolkit - 05 تثبيت خدمة DmsApi"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -14,7 +16,7 @@ Write-Host "  🧪 [حاسبة التجربة] تثبيت وتشغيل خدمة 
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. كشف مثيل SQL لتحديد التبعية
-$sqlSvc = Get-Service | Where-Object { $_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*' } | Select-Object -First 1
+$sqlSvc = Get-DmsSqlService
 $sqlDepend = if ($sqlSvc) { $sqlSvc.Name } else { "MSSQLSERVER" }
 Write-Host "مثيل خدمة SQL المستهدف للتبعية: $sqlDepend" -ForegroundColor Gray
 
@@ -52,12 +54,12 @@ try {
 }
 
 # 6. فحص حالة الخدمة والنقطة الطرفية
-Write-Host "`n[4/4] فحص حالة الخدمة على http://localhost:5080/api/system/status..." -ForegroundColor Green
+Write-Host "`n[4/4] فحص حالة الخدمة على http://localhost:$apiPort/api/system/status..." -ForegroundColor Green
 $svc = Get-Service DmsApi
 Write-Host "حالة الخدمة: $($svc.Status)" -ForegroundColor Cyan
 
 try {
-    $res = Invoke-RestMethod -Uri "http://localhost:5080/api/system/status" -TimeoutSec 5
+    $res = Invoke-RestMethod -Uri "http://localhost:$apiPort/api/system/status" -TimeoutSec 5
     Write-Host "  ✔ استجابت الخدمة بنجاح! حالة الصيانة: $($res.maintenance)" -ForegroundColor Green
 } catch {
     Write-Host "⚠️ لم تستجب النقطة الطرفية بعد: $($_.Exception.Message)" -ForegroundColor DarkYellow

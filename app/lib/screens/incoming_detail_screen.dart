@@ -424,7 +424,7 @@ class _IncomingDetailScreenState extends ConsumerState<IncomingDetailScreen> {
                         style: const TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 24,
-                            fontFamily: 'Tahoma',
+                            fontFamily: 'Cairo',
                             letterSpacing: -0.5),
                       ),
                       const Spacer(),

@@ -29,6 +29,13 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <!-- داخل المكتب يصل العنوان المكتوب بلا https إلى السيرفر مباشرةً، والخادم لا يقبل الطلبات من صفحةٍ غير مشفّرة (ADR-073).
+       وبالعنوان الرقميّ أو localhost لا يُحوَّل: لا شهادة لهما. -->
+  <script>
+    if (location.protocol === 'http:' && /[a-z]/i.test(location.hostname) && location.hostname !== 'localhost' && !location.port)
+      location.replace('https:' + location.href.substring(5));
+  </script>
+
   <title>dms_app</title>
   <link rel="manifest" href="manifest.json">
 </head>

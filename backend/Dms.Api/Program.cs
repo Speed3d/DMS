@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using Dms.Api.Auth;
+using Dms.Api.Lan;
 using Dms.Api.Middleware;
 using Dms.Api.Ops;
 using Dms.Api.Seeding;
@@ -12,6 +13,7 @@ using Dms.Documents.Storage;
 using Dms.Infrastructure.Backup;
 using Dms.Infrastructure;
 using Dms.Infrastructure.Auth;
+using Dms.Infrastructure.Lan;
 using Dms.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
@@ -79,6 +81,18 @@ builder.Services.AddSingleton(new BackupKeyStore(Path.Combine(Path.GetDirectoryN
 builder.Services.AddSingleton<BackupDrives>();
 builder.Services.AddSingleton<ISystemControl>(sp =>
     new SystemControl(systemControlFile, sp.GetRequiredService<ILogger<SystemControl>>()));
+
+// 🏢 الدخول المباشر من شبكة المكتب (ADR-073) — متوقّفٌ ما لم يُضبط قسم `Lan`.
+var lanOptions = builder.Configuration.GetSection(LanOptions.Section).Get<LanOptions>() ?? new LanOptions();
+var lanHost = Uri.TryCreate(builder.Configuration["QrSigning:PublicBaseUrl"], UriKind.Absolute, out var publicUri) ? publicUri.Host : "";
+lanOptions.Enabled = lanHost.Length > 0 && LanEndpoint.Configure(builder, lanOptions);
+builder.Services.AddSingleton(sp =>
+{
+    var cert = new LanCertificate(lanOptions, lanHost, sp.GetRequiredService<ILogger<LanCertificate>>());
+    if (lanOptions.Enabled) cert.Load();
+    return cert;
+});
+builder.Services.AddHostedService<LanCertificateRenewer>();
 
 // ----- المصادقة JWT -----
 var jwt = builder.Configuration.GetSection(JwtSettings.Section).Get<JwtSettings>() ?? new JwtSettings();
@@ -214,6 +228,7 @@ app.Use((ctx, next) =>
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
     return next(ctx);
 });
+if (lanOptions.Enabled) LanEndpoint.UseWebFiles(app, lanOptions);
 app.UseMiddleware<ExceptionMiddleware>();
 // يجب أن يسبق المصادقة: يرفض الطلبات بـ 503 أثناء الصيانة (الاستعادة) قبل لمس قاعدة البيانات.
 app.UseMiddleware<MaintenanceMiddleware>();
@@ -222,8 +237,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-else
+else if (!lanOptions.Enabled)
 {
+    // ⚠️ مع منفذ HTTPS الداخليّ كان هذا سيحوّل فحص السيرفر لنفسه (http://localhost:5080) إلى شهادةٍ لا تخصّ localhost.
     app.UseHttpsRedirection();
 }
 app.UseCors("all");

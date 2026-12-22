@@ -263,7 +263,7 @@ class _EncryptionSetupPageState extends ConsumerState<EncryptionSetupPage> {
                   fit: BoxFit.scaleDown,
                   child: SelectableText(half,
                       style: const TextStyle(
-                          fontFamily: 'monospace', fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 2, height: 1.7)),
+                          fontFamily: 'monospace', fontFamilyFallback: ['Cairo'], fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 2, height: 1.7)),
                 ),
             ]),
           ),

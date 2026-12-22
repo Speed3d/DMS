@@ -389,7 +389,7 @@ class _OutgoingDetailScreenState extends ConsumerState<OutgoingDetailScreen> {
                           Flexible(
                             child: Text(
                               d.number ?? 'مسودة (بلا رقم حتى الآن)',
-                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 24, fontFamily: 'Tahoma', letterSpacing: -0.5),
+                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 24, fontFamily: 'Cairo', letterSpacing: -0.5),
                             ),
                           ),
                         ],
@@ -554,7 +554,7 @@ class _OutgoingDetailScreenState extends ConsumerState<OutgoingDetailScreen> {
                                   ),
                                   child: SelectableText(
                                     d.qrContent!,
-                                    style: TextStyle(fontSize: 12, color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.8), fontFamily: 'Courier'),
+                                    style: TextStyle(fontSize: 12, color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.8), fontFamily: 'Courier', fontFamilyFallback: const ['Cairo']),
                                   ),
                                 ),
                               ]

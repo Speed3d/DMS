@@ -21,6 +21,7 @@ param(
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\_dms-common.ps1"
 
 # بالمعرّفات لا بالأسماء: أسماء المجموعات تتغيّر بلغة ويندوز.
 $sSystem = 'S-1-5-18'; $sAdmins = 'S-1-5-32-544'; $sUsers = 'S-1-5-32-545'; $sIis = 'S-1-5-32-568'
@@ -34,7 +35,7 @@ if (-not $isAdmin -and -not $SkipChecks) { Write-Host "🔴 شغّل PowerShell 
 $isDms = try { Test-Path (Join-Path $Root 'api\Dms.Api.exe') -ErrorAction Stop } catch { $Action -ne 'Apply' }
 if (-not $isDms) { Write-Host "🔴 $Root ليس مجلد تثبيت DMS (لا يوجد api\Dms.Api.exe) — لم يتغيّر شيء." -ForegroundColor Red; exit 1 }
 
-$sqlSvc = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*' } | Select-Object -First 1
+$sqlSvc = Get-DmsSqlService
 $sqlAccount = if ($sqlSvc) { "NT SERVICE\$($sqlSvc.Name)" } else { $null }
 $sqlServer = if ($sqlSvc -and $sqlSvc.Name -ne 'MSSQLSERVER') { '.\' + $sqlSvc.Name.Split('$')[1] } else { '.' }
 
@@ -44,6 +45,7 @@ $plan = @(
     @{ Path = "$Root\api";              Extra = @() }
     @{ Path = "$Root\data";             Extra = @() }
     @{ Path = "$Root\releases";         Extra = @() }
+    @{ Path = "$Root\setup";            Extra = @() }   # سكربتاتٌ تعمل بصلاحية مدير (Setup.exe)
     @{ Path = "$Root\app";              Extra = @("*${sUsers}:(OI)(CI)(RX)", "*${sIis}:(OI)(CI)(RX)") }
 )
 
@@ -106,7 +108,8 @@ if ($Action -eq 'Undo') {
 # ───────── Apply ─────────
 # الموقع والخادم كما هما قبل القفل: فلا يُتَّهم القفل بعطلٍ سابق.
 function Test-Url([string]$u) { try { return (Invoke-WebRequest $u -UseBasicParsing -TimeoutSec 15).StatusCode -eq 200 } catch { return $false } }
-if (-not $SkipChecks) { $apiBefore = Test-Url 'http://localhost:5080/api/system/status'; $appBefore = Test-Url 'http://localhost/index.html' }
+if (-not $SkipChecks) { $apiUrl = "http://localhost:$(Get-DmsApiPort $Root)/api/system/status"; $webUrl = "http://localhost:$(Get-DmsWebPort)/index.html"
+    $apiBefore = Test-Url $apiUrl; $appBefore = Test-Url $webUrl }
 
 try {
     New-Item -ItemType Directory -Force -Path "$Root\releases", "$Root\data\backups" | Out-Null
@@ -134,16 +137,15 @@ try {
     if (-not $SkipChecks) {
         Write-Host "`n[3/3] التحقق أن النظام ما زال يعمل..." -ForegroundColor Green
         Restart-Service DmsApi -Force; $ok = $false
-        foreach ($i in 1..20) { Start-Sleep 3; if (Test-Url 'http://localhost:5080/api/system/status') { $ok = $true; break } }
+        foreach ($i in 1..20) { Start-Sleep 3; if (Test-Url $apiUrl) { $ok = $true; break } }
         if (-not $ok -and $apiBefore) { throw 'خادم الـAPI لا يردّ بعد القفل.' }
         Write-Host "  ✔ الـAPI يردّ: $ok" -ForegroundColor Green
-        $appNow = Test-Url 'http://localhost/index.html'
+        $appNow = Test-Url $webUrl
         if (-not $appNow -and $appBefore) { throw 'الموقع (IIS) لا يفتح بعد القفل.' }
         Write-Host "  ✔ الموقع يفتح: $appNow" -ForegroundColor Green
         if ($sqlSvc) {
             $probe = "$Root\data\backups\_acl_probe.bak"
-            & sqlcmd -S $sqlServer -C -b -Q "BACKUP DATABASE [model] TO DISK = N'$probe' WITH COPY_ONLY, INIT;" | Out-Null
-            $wrote = ($LASTEXITCODE -eq 0) -and (Test-Path $probe)
+            $wrote = try { Invoke-DmsSql "Server=$sqlServer;Integrated Security=true;TrustServerCertificate=true" "BACKUP DATABASE [model] TO DISK = @f WITH COPY_ONLY, INIT" @{ f = $probe }; Test-Path $probe } catch { $false }
             Remove-Item $probe -Force -ErrorAction SilentlyContinue
             if (-not $wrote) { throw 'محرّك SQL لا يستطيع الكتابة في data\backups — النسخ الاحتياطي كان سيفشل.' }
             Write-Host "  ✔ محرّك SQL يكتب نسخه" -ForegroundColor Green

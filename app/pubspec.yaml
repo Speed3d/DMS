@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # 🏷️ **الرقم يطابق ملف `VERSION` في جذر المستودع** (ADR-054) — وحارسُ `version_sync_test` يفرض ذلك.
 # والبناء للنشر يمرّر `--build-name` من الملف نفسه، و`--build-number` برقم البناء (`APP_BUILD`).
-version: 0.25.0+1
+version: 0.26.0+1
 
 environment:
   sdk: ^3.12.0
@@ -88,6 +88,15 @@ flutter:
   # فتح المحرّر وحده (`core/paper_fonts.dart`) ثم يحفظها المتصفّح.
   assets:
     - assets/fonts/
+
+  # Cairo وحده يُعرَّف باسمه (190 كيلوبايت): نصٌّ يطلب 'Cairo' بلا هذا يُجلب له بديلٌ من خوادم Google —
+  # وبلا إنترنت (الدخول المباشر من شبكة المكتب — ADR-073) يظهر مربّعاتٍ فارغة.
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Regular.ttf
+        - asset: assets/fonts/Cairo-Bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

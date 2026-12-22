@@ -72,7 +72,7 @@ if ($qc -match 'tunnel run' -and $qc -match 'config\.yml') {
 # 4. فحص صلاحية NT AUTHORITY\SYSTEM في SQL
 Write-Host "`n[4/6] فحص صلاحيات حساب النظام في SQL Server..." -ForegroundColor Green
 try {
-    $sqlSvc = Get-Service | Where-Object { $_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*' } | Select-Object -First 1
+    . "$PSScriptRoot\_dms-common.ps1"; $sqlSvc = Get-DmsSqlService
     $dbSrv = if ($sqlSvc -and $sqlSvc.Name -ne 'MSSQLSERVER') { ".\" + $sqlSvc.Name.Split('$')[1] } else { "." }
     $checkOut = (sqlcmd -S $dbSrv -C -Q "SELECT IS_SRVROLEMEMBER('sysadmin', 'NT AUTHORITY\SYSTEM');" -h -1 | Out-String)
     if ($checkOut -and $checkOut.Trim() -match '1') {

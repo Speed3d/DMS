@@ -199,6 +199,10 @@ widgets/book_paper · book_pdf_view                                  جداول)
 | القائمة البيضاء | `NetworkAccess` · `SystemAccess` | `ClientAddress.Of` وحده مصدرُ العنوان |
 | تشفير النسخ | `BackupCrypto` (صيغة `.dmsb`) | `BackupKeyStore` · `BackupDrives` · `BackupService` · ومشروع `Dms.BackupTool` |
 
+| `Setup.exe` والمراحل (ADR-073) | — | `DMS-Toolkit/setup` فوق `scripts/dms-setup.ps1` و`_dms-common.ps1` |
+| عنوان المكتب | `NetworkAccess.NextOffice` | `OfficeAddressProbe` · `OfficeAddressWatcher` |
+| الدخول المباشر | — | `Dms.Api/Lan/LanEndpoint` (منفذ 443: الواجهة والـAPI) · `Dms.Infrastructure/Lan` (الشهادة وACME) — قسم `Lan` في الإعداد |
+
 - **ملف حالة النظام** (بجوار مجلد التخزين) صار يحمل: الإيقاف والإعلان · مدّة القفل · القائمة البيضاء. و`backup-encryption.json` بجواره منفصل.
   🔴 **لا في القاعدة** — الاستعادة تستبدلها.
 

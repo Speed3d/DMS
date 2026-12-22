@@ -6,6 +6,7 @@
     إنشاء موقع DmsApp على المنفذ 80، ضبط الأذونات، وفحص طلبات canvaskit.wasm ومطابقة رد DMS.
 #>
 
+param([int]$WebPort = 80)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Host.UI.RawUI.WindowTitle = "DMS Toolkit - 06 ضبط موقع IIS"
 
@@ -29,19 +30,20 @@ try {
 
 # 2. [علاج العطل 9]: إيقاف الموقع الافتراضي ومنع إقلاعه التلقائي نهائياً
 Write-Host "`n[2/4] إيقاف وتعطيل الموقع الافتراضي Default Web Site..." -ForegroundColor Yellow
-if (Get-Website -Name "Default Web Site" -ErrorAction SilentlyContinue) {
+# وعلى منفذٍ غير 80 لا يتعارض معنا — وقد يكون عليه برنامجٌ آخر، فلا يُمسّ.
+if ($WebPort -eq 80 -and (Get-Website -Name "Default Web Site" -ErrorAction SilentlyContinue)) {
     Stop-Website -Name "Default Web Site" -ErrorAction SilentlyContinue
     Set-ItemProperty "IIS:\Sites\Default Web Site" -Name serverAutoStart -Value $false -ErrorAction SilentlyContinue
     Write-Host "  ✔ تم إيقاف Default Web Site وضبط serverAutoStart = False." -ForegroundColor Green
 }
 
 # 3. إنشاء موقع DmsApp وضبط مساره وأذوناته
-Write-Host "`n[3/4] إنشاء وضبط موقع DmsApp على المنفذ 80..." -ForegroundColor Green
+Write-Host "`n[3/4] إنشاء وضبط موقع DmsApp على المنفذ $WebPort..." -ForegroundColor Green
 if (Get-Website -Name "DmsApp" -ErrorAction SilentlyContinue) {
     Remove-Website -Name "DmsApp" -ErrorAction SilentlyContinue
 }
 
-New-Website -Name "DmsApp" -Port 80 -PhysicalPath "C:\DMS\app" -Force | Out-Null
+New-Website -Name "DmsApp" -Port $WebPort -PhysicalPath "C:\DMS\app" -Force | Out-Null
 Set-ItemProperty "IIS:\Sites\DmsApp" -Name serverAutoStart -Value $true
 Start-Website -Name "DmsApp"
 
@@ -56,7 +58,7 @@ Write-Host "`n[4/4] التحقق من استجابة الموقع ومطابقة
 Start-Sleep -Seconds 2
 
 try {
-    $rHome = Invoke-WebRequest "http://localhost/" -UseBasicParsing -TimeoutSec 5
+    $rHome = Invoke-WebRequest "http://localhost:$WebPort/" -UseBasicParsing -TimeoutSec 5
     Write-Host "  - استجابة الصفحة الرئيسية: كود $($rHome.StatusCode)" -ForegroundColor Cyan
     
     if ($rHome.Content -match 'flutter|main\.dart\.js') {
@@ -66,7 +68,7 @@ try {
     }
 
     # فحص ملف canvaskit.wasm الحاسم
-    $rWasm = Invoke-WebRequest "http://localhost/canvaskit/canvaskit.wasm" -UseBasicParsing -TimeoutSec 5
+    $rWasm = Invoke-WebRequest "http://localhost:$WebPort/canvaskit/canvaskit.wasm" -UseBasicParsing -TimeoutSec 5
     if ($rWasm.StatusCode -eq 200) {
         Write-Host "  ✔ الحارس الحاسم: تم تحميل canvaskit.wasm بنجاح (كود 200) - لن تظهر شاشة بيضاء!" -ForegroundColor Green
     } else {

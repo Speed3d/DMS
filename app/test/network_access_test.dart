@@ -17,11 +17,15 @@ class _Api extends ApiClient {
   String mode = 'Watch';
   List<NetworkEntryInfo> entries = const [NetworkEntryInfo('5.6.7.0/24', 'المكتب')];
   List<String> remote = [];
+  bool office = false;
+  Map<String, dynamic>? lan;
 
   NetworkAccessInfo get _info => NetworkAccessInfo.fromJson({
         'mode': mode,
         'entries': [for (final e in entries) {'value': e.value, 'note': e.note}],
         'remoteUsers': remote,
+        'autoOffice': office, 'officeAddresses': office ? ['5.6.7.8'] : <String>[],
+        'officeChangedAt': office ? '2026-12-22T09:00:00Z' : null, 'lan': lan,
         'clientAddress': '9.9.9.9', 'clientListed': false, 'suggestion': '9.9.9.9',
         'users': [
           {'username': 'admin', 'fullName': 'المالك', 'role': 'SuperAdmin'},
@@ -38,12 +42,13 @@ class _Api extends ApiClient {
 
   @override
   Future<NetworkAccessInfo> setNetworkAccess(
-      {required String mode, required List<NetworkEntryInfo> entries, required List<String> remoteUsers}) async {
-    saves.add('$mode|${entries.map((e) => e.value).join(',')}|${remoteUsers.join(',')}');
+      {required String mode, required List<NetworkEntryInfo> entries, required List<String> remoteUsers, bool? autoOffice}) async {
+    saves.add('$mode|${entries.map((e) => e.value).join(',')}|${remoteUsers.join(',')}${autoOffice == null ? '' : '|office=$autoOffice'}');
     if (failWith != null) throw ApiException(400, failWith!);
     this.mode = mode;
     this.entries = entries;
     remote = remoteUsers;
+    office = autoOffice ?? office;
     return _info;
   }
 }
@@ -116,11 +121,11 @@ void main() {
   });
 
   group('الشاشة', () {
-    Future<_Api> pump(WidgetTester t, {double width = 1000}) async {
+    Future<_Api> pump(WidgetTester t, {double width = 1000, Map<String, dynamic>? lan}) async {
       t.view.physicalSize = Size(width, 2400);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      final a = _Api();
+      final a = _Api()..lan = lan;
       await t.pumpWidget(ProviderScope(
         overrides: [apiClientProvider.overrideWithValue(a)],
         child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: NetworkAccessScreen())),
@@ -167,8 +172,32 @@ void main() {
       expect(find.byKey(const Key('del-9.9.9.9')), findsOneWidget);
     });
 
+    testWidgets('المكتب بعنوانه المتغيّر: يُشغَّل ويُعرض، ولا يُرسَل مع حفظٍ آخر (ADR-073)', (t) async {
+      final a = await pump(t);
+      expect(find.byKey(const Key('office-now')), findsNothing);
+      await t.tap(find.byKey(const Key('auto-office')));
+      await t.pumpAndSettle();
+      expect(a.saves.last, 'Watch|5.6.7.0/24||office=true');
+      expect(find.textContaining('5.6.7.8'), findsOneWidget);
+      await t.tap(find.byKey(const Key('del-5.6.7.0/24')));
+      await t.pumpAndSettle();
+      expect(a.saves.last, 'Watch||', reason: 'حفظٌ لا يخصّه لا يُطفئه ولا يُشغّله');
+      expect(find.byKey(const Key('office-now')), findsOneWidget);
+    });
+
+    testWidgets('الدخول المباشر: غائبٌ ما لم يُشغَّل · وسببُ الفشل ظاهر · والعنوان للراوتر', (t) async {
+      await pump(t);
+      expect(find.byKey(const Key('lan-state')), findsNothing);
+      await pump(t, lan: {'port': 443, 'host': 'dms.example.test', 'addresses': ['192.168.1.10'], 'lastError': 'DNS problem'});
+      await t.pumpWidget(const SizedBox());
+      await pump(t, lan: {'port': 443, 'host': 'dms.example.test', 'addresses': ['192.168.1.10'], 'lastError': 'DNS problem'});
+      expect(find.textContaining('لم تصدر بعد'), findsOneWidget);
+      expect(find.textContaining('DNS problem'), findsOneWidget);
+      expect(find.textContaining('192.168.1.10'), findsOneWidget);
+    });
+
     testWidgets('لا فيضَ على الهاتف', (t) async {
-      await pump(t, width: 320);
+      await pump(t, width: 320, lan: {'port': 443, 'host': 'dms.example.test', 'addresses': ['192.168.1.10'], 'expiresAt': '2027-03-01T00:00:00Z'});
       expect(t.takeException(), isNull);
     });
   });

@@ -40,13 +40,13 @@ class _NetworkAccessScreenState extends ConsumerState<NetworkAccessScreen> {
     }
   }
 
-  Future<bool> _save({String? mode, List<NetworkEntryInfo>? entries, List<String>? users, required String done}) async {
+  Future<bool> _save({String? mode, List<NetworkEntryInfo>? entries, List<String>? users, bool? autoOffice, required String done}) async {
     final i = _info!;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
       final next = await ref.read(apiClientProvider).setNetworkAccess(
-          mode: mode ?? i.mode, entries: entries ?? i.entries, remoteUsers: users ?? i.remoteUsers);
+          mode: mode ?? i.mode, entries: entries ?? i.entries, remoteUsers: users ?? i.remoteUsers, autoOffice: autoOffice);
       if (mounted) setState(() => _info = next);
       messenger
         ..clearSnackBars()
@@ -74,10 +74,10 @@ class _NetworkAccessScreenState extends ConsumerState<NetworkAccessScreen> {
         builder: (c) => AlertDialog(
           title: const Text('تفعيل المنع؟'),
           content: Text(
-            'يُمنع فوراً كلُّ جهازٍ عنوانه ليس في القائمة (${i.entries.length} سطر)، '
+            'يُمنع فوراً كلُّ جهازٍ عنوانه ليس في القائمة (${i.entries.length} سطر${i.autoOffice ? '، وعنوان المكتب' : ''})، '
             'إلا المصرّح لهم من أيّ مكان (${i.remoteUsers.length}).\n'
             '${i.recent.isEmpty ? '' : '\n⚠️ محاولاتٌ من خارج القائمة لم تُعالَج بعد: ${i.recent.length}.\n'}'
-            '${hasSuper ? '' : '\n⚠️ لا سوبر أدمن بين المصرّح لهم من أيّ مكان: إن تغيّر عنوان إنترنت المكتب '
+            '${hasSuper || i.autoOffice ? '' : '\n⚠️ لا سوبر أدمن بين المصرّح لهم من أيّ مكان: إن تغيّر عنوان إنترنت المكتب '
                 'فلن تدخل حتى تشغّل أمر الإيقاف على السيرفر.\n'}'
             '\nالتحقق من ختم الكتب لا يتأثّر.',
             style: const TextStyle(height: 1.7),
@@ -149,6 +149,9 @@ class _NetworkAccessScreenState extends ConsumerState<NetworkAccessScreen> {
                 child: ListView(padding: const EdgeInsets.all(16), children: [
                   _modeCard(i),
                   const SizedBox(height: 14),
+                  _officeCard(i),
+                  const SizedBox(height: 14),
+                  if (i.lan != null) ...[_lanCard(i.lan!), const SizedBox(height: 14)],
                   _entriesCard(i),
                   const SizedBox(height: 14),
                   _usersCard(i),
@@ -203,10 +206,66 @@ class _NetworkAccessScreenState extends ConsumerState<NetworkAccessScreen> {
         ]),
       );
 
+  Widget _officeCard(NetworkAccessInfo i) {
+    String at(DateTime d) => DateFormat('yyyy/MM/dd HH:mm').format(d.toLocal());
+    return CustomCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SwitchListTile(
+          key: const Key('auto-office'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('السماح للمكتب بعنوانه المتغيّر', style: TextStyle(fontWeight: FontWeight.w900)),
+          subtitle: const Text(
+              'السيرفر داخل المكتب، فيعرف عنوان إنترنته ويحدّثه وحده خلال دقيقة من تغيّره، ويصلك إشعار. '
+              'ويشمل مَن يدخل من شبكة المكتب مباشرةً.',
+              style: TextStyle(height: 1.6)),
+          value: i.autoOffice,
+          onChanged: _busy
+              ? null
+              : (v) => _save(autoOffice: v, done: v ? 'المكتب مسموحٌ بعنوانه الحاليّ وما يليه.' : 'أُوقف التعرّف على عنوان المكتب.'),
+        ),
+        if (i.autoOffice) ...[
+          const SizedBox(height: 6),
+          Text('عنوان المكتب الآن: ${i.officeAddresses.join(' · ')}',
+              key: const Key('office-now'), style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (i.officeChangedAt != null || i.officeSeenAt != null)
+            Text(
+                [
+                  if (i.officeChangedAt != null) 'منذ ${at(i.officeChangedAt!)}',
+                  if (i.officeSeenAt != null) 'آخر تأكّد ${at(i.officeSeenAt!)}',
+                ].join(' · '),
+                style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 6),
+          Text('إن كان خطّك مشتركاً (CGNAT) فالعنوان لزبائن آخرين أيضاً — استعمل معه Cloudflare Access.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.6)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _lanCard(LanAccessInfo l) => CustomCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _title('الدخول المباشر من شبكة المكتب',
+              'حاسبات المكتب تصل السيرفر بلا إنترنت، بالعنوان نفسه https://${l.host}.'),
+          Text(
+              l.expiresAt == null
+                  ? 'الشهادة لم تصدر بعد — الدخول عبر الإنترنت يعمل كالمعتاد.'
+                  : 'يعمل. الشهادة حتى ${DateFormat('yyyy/MM/dd').format(l.expiresAt!.toLocal())} وتتجدّد وحدها.',
+              key: const Key('lan-state'),
+              style: TextStyle(fontWeight: FontWeight.w700, color: l.expiresAt == null ? AppColors.danger : null)),
+          if (l.lastError != null) ...[
+            const SizedBox(height: 6),
+            Text('آخر محاولة لم تنجح: ${l.lastError}', style: const TextStyle(color: AppColors.danger, height: 1.6)),
+          ],
+          const SizedBox(height: 8),
+          Text('في الراوتر: اجعل ${l.host} يشير إلى ${l.addresses.join(' أو ')}، واحجز هذا العنوان للسيرفر.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.6)),
+        ]),
+      );
+
   Widget _entriesCard(NetworkAccessInfo i) => CustomCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _title('العناوين المسموح لها',
-              'عبر الدومين تظهر حاسبات المكتب كلُّها بعنوان خطّ الإنترنت الواحد — لا بعناوينها الداخلية (192.168…).'),
+              'عبر الإنترنت تظهر حاسبات المكتب كلُّها بعنوان خطّها الواحد. وعناوينها الداخلية (192.168…) تظهر مع الدخول المباشر وحده.'),
           if (i.entries.isEmpty) const Text('لا عناوين بعد.'),
           for (final e in i.entries)
             _row(

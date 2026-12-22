@@ -181,6 +181,25 @@ class NetworkAttempt {
         lastAt = parseInstant(j['lastAt']), days = j['days'] ?? 1, blocked = j['blocked'] == true;
 }
 
+class LanAccessInfo {
+  final int port;
+  final String host;
+
+  /// عناوين السيرفر داخل المكتب — تُكتب في الراوتر.
+  final List<String> addresses;
+
+  /// `null` حتى تصدر الشهادة.
+  final DateTime? expiresAt;
+  final String? lastError;
+
+  LanAccessInfo.fromJson(Map<String, dynamic> j)
+      : port = j['port'] ?? 443,
+        host = j['host'] ?? '',
+        addresses = List<String>.from(j['addresses'] ?? const []),
+        expiresAt = j['expiresAt'] == null ? null : parseInstant(j['expiresAt']),
+        lastError = j['lastError'];
+}
+
 class NetworkAccessInfo {
   /// `Off` · `Watch` · `Enforce`.
   final String mode;
@@ -194,6 +213,14 @@ class NetworkAccessInfo {
   final List<({String username, String fullName, String role})> users;
   final List<NetworkAttempt> recent;
 
+  /// السيرفر يعرف عنوان المكتب وحده ويحدّثه (ADR-073).
+  final bool autoOffice;
+  final List<String> officeAddresses;
+  final DateTime? officeChangedAt, officeSeenAt;
+
+  /// الدخول المباشر من شبكة المكتب — `null` ما لم يُشغَّل على السيرفر.
+  final LanAccessInfo? lan;
+
   NetworkAccessInfo.fromJson(Map<String, dynamic> j)
       : mode = j['mode'] ?? 'Off',
         entries = [for (final e in (j['entries'] as List? ?? const [])) NetworkEntryInfo(e['value'], e['note'])],
@@ -203,5 +230,10 @@ class NetworkAccessInfo {
           for (final u in (j['users'] as List? ?? const []))
             (username: u['username'] as String, fullName: u['fullName'] as String, role: u['role'] as String)
         ],
-        recent = [for (final r in (j['recent'] as List? ?? const [])) NetworkAttempt.fromJson(r)];
+        recent = [for (final r in (j['recent'] as List? ?? const [])) NetworkAttempt.fromJson(r)],
+        autoOffice = j['autoOffice'] == true,
+        officeAddresses = List<String>.from(j['officeAddresses'] ?? const []),
+        officeChangedAt = j['officeChangedAt'] == null ? null : parseInstant(j['officeChangedAt']),
+        officeSeenAt = j['officeSeenAt'] == null ? null : parseInstant(j['officeSeenAt']),
+        lan = j['lan'] == null ? null : LanAccessInfo.fromJson(j['lan']);
 }

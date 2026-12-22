@@ -372,7 +372,7 @@ class _State extends ConsumerState<TemplateEditScreen> {
       key: const Key('pn-preview'),
       padding: EdgeInsets.symmetric(horizontal: 3 * pt),
       decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(2)),
-      child: Text('صفحة 1 من 3', style: TextStyle(fontSize: 12 * pt, color: Colors.black87, fontFamily: 'Times New Roman')),
+      child: Text('صفحة 1 من 3', style: TextStyle(fontSize: 12 * pt, color: Colors.black87, fontFamily: 'Times New Roman', fontFamilyFallback: const ['Cairo'])),
     );
     final bottom = 20 * pt + dy;
     return switch (_pnAlign) {

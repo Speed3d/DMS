@@ -947,14 +947,20 @@ public sealed record SystemControlResponse(
 
 public sealed record SetLockdownRequest(bool Active, string? Message);
 public sealed record SetAnnouncementRequest(bool Visible, string? Text, AnnouncementKind Kind);
-public sealed record SetNetworkRequest(NetworkMode Mode, List<NetworkEntry>? Entries, List<string>? RemoteUsers);
+public sealed record SetNetworkRequest(NetworkMode Mode, List<NetworkEntry>? Entries, List<string>? RemoteUsers,
+    bool? AutoOffice = null); // null = كما هو
 
 /// <summary>شاشة القائمة البيضاء (ADR-071).</summary>
 /// <param name="ClientAddress">عنوان مَن يسأل كما يراه الخادم، و<paramref name="Suggestion"/> ما يُضاف للسماح به.</param>
 public sealed record NetworkAccessResponse(
     NetworkMode Mode, List<NetworkEntry> Entries, List<string> RemoteUsers,
     string ClientAddress, bool ClientListed, string? Suggestion,
-    List<NetworkUserDto> Users, List<NetworkAttemptDto> Recent);
+    List<NetworkUserDto> Users, List<NetworkAttemptDto> Recent,
+    bool AutoOffice, IReadOnlyList<string> OfficeAddresses, DateTime? OfficeChangedAt, DateTime? OfficeSeenAt,
+    LanAccessDto? Lan);
+
+/// <summary>الدخول المباشر من شبكة المكتب (ADR-073) — <c>ExpiresAt</c> فارغٌ حتى تصدر الشهادة.</summary>
+public sealed record LanAccessDto(int Port, string Host, IReadOnlyList<string> Addresses, DateTime? ExpiresAt, string? LastError);
 public sealed record NetworkUserDto(string Username, string FullName, UserRole Role);
 
 /// <summary>عنوانٌ ليس في القائمة حاول أصحابُه الدخول. <c>Username</c> فارغٌ لمن لم يُعرف (دخولٌ فاشل).</summary>

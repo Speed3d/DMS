@@ -81,6 +81,7 @@ public static class AuditLabels
         ["BackupEncryptionOff"] = "إيقاف تشفير النسخ",
         ["BackupEncryptionPassword"] = "تغيير كلمة مرور النسخ",
         ["BackupFlash"] = "نسخة إلى قرصٍ خارجيّ",
+        ["OfficeAddressChanged"] = "تغيّر عنوان إنترنت المكتب",
         ["NetworkWouldBlock"] = "عنوانٌ خارج القائمة (مراقبة)",
         ["NetworkBlocked"] = "منعُ عنوانٍ خارج القائمة",
         ["SystemReset"] = "تصفير قاعدة البيانات بالكامل",

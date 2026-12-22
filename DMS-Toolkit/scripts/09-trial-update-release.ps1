@@ -14,10 +14,12 @@
 param(
     [string]$SourceDrive = "D:\",
     [string]$Domain      = "dms.denland.net",
-    [string]$DbName      = ""          # فارغ = تُقرأ من appsettings.Production.json (الأصحّ)
+    [string]$DbName      = "",         # فارغ = تُقرأ من appsettings.Production.json (الأصحّ)
+    [string[]]$SearchDirs = @()               # أماكن أخرى لمثبّت ‎.NET (يمرّرها Setup.exe)
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. "$PSScriptRoot\_dms-common.ps1"
 $Host.UI.RawUI.WindowTitle = "DMS Toolkit - 09 تحديث نسخة مرفوعة على الحاسبة التجريبية"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -77,63 +79,13 @@ if (-not (Test-Path $prodConfigPath)) {
     exit 1
 }
 
-# 🔐 الخادم لا يكشف إصداره للطلب المجهول (ADR-054) ⟵ `/system/status` يعيد version فارغاً دائماً هنا.
-#    فالإصدار يُقرأ من الملف نفسه: InformationalVersion = «0.18.1+<commit>» يُخبَز عند البناء من ملف VERSION.
-function Get-DmsVersion([string]$dll) {
-    if (-not (Test-Path $dll)) { return "غير معروف" }
-    $v = (Get-Item $dll).VersionInfo.ProductVersion
-    if ([string]::IsNullOrWhiteSpace($v)) { return "غير معروف" }
-    $parts = $v.Split('+')
-    if ($parts.Count -gt 1) { return "$($parts[0]) (commit $($parts[1].Substring(0, [Math]::Min(7, $parts[1].Length))))" }
-    return $v
-}
-
 # 🔴 إطار ‎.NET الذي تحتاجه النسخة الجديدة — **قبل لمس أيّ شيء** (ADR-066): بلا الإطار لا تقلع الخدمة بعد استبدال الملفات.
-#    الرقم يُقرأ من الحزمة نفسها (runtimeconfig) لا من هذا السكربت — فيصحّ مع أيّ ترقيةٍ قادمة.
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zipRead = [IO.Compression.ZipFile]::OpenRead($apiZip)
-try {
-    $rcEntry = $zipRead.Entries | Where-Object { $_.FullName -match '(^|[\\/])Dms\.Api\.runtimeconfig\.json$' } | Select-Object -First 1
-    if (-not $rcEntry) { Write-Host "🔴 الحزمة بلا Dms.Api.runtimeconfig.json — ليست حزمة نشرٍ سليمة. لم يتغيّر شيء." -ForegroundColor Red; exit 1 }
-    $rcReader = New-Object IO.StreamReader($rcEntry.Open())
-    $rc = ($rcReader.ReadToEnd() | ConvertFrom-Json).runtimeOptions
-    $rcReader.Dispose()
-} finally { $zipRead.Dispose() }
-$needFw = @(@($rc.frameworks) + @($rc.framework) | Where-Object { $_ })
-$needVer = [version]($needFw | Where-Object { $_.name -eq 'Microsoft.AspNetCore.App' } | Select-Object -First 1).version
-function Test-AspNetRuntime {
-    # الإطاران معاً (‎.NET وASP.NET Core): مثبّتُ «ASP.NET Core Runtime» وحده لا يحمل ‎.NET Runtime.
-    # وx64 وحده: Dms.Api.exe مبنيٌّ x64، وتثبيتُ 32-بت لا ينفعه.
-    foreach ($fw in 'Microsoft.NETCore.App', 'Microsoft.AspNetCore.App') {
-        $have = @(Get-ChildItem "C:\Program Files\dotnet\shared\$fw" -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $v = $null; [version]::TryParse($_.Name, [ref]$v) -and $v.Major -eq $needVer.Major -and $v -ge $needVer })
-        if (-not $have.Count) { return $false }
-    }
-    return $true
+if (-not (Install-DmsRuntime $apiZip (@($SourceDrive, $PSScriptRoot) + $SearchDirs))) {
+    Write-Host "🔴 توقف آمن — لم يتغيّر شيء والنظام الحالي يعمل كما هو." -ForegroundColor Red
+    exit 1
 }
-if (-not (Test-AspNetRuntime)) {
-    Write-Host "  ⚠️ النسخة الجديدة تحتاج ‎.NET $($needVer.Major) (x64) وهو غير مثبَّت كاملاً على هذا الجهاز." -ForegroundColor Yellow
-    $rtExe = Get-ChildItem -Path $SourceDrive, $PSScriptRoot -Filter "dotnet-hosting-$($needVer.Major).*-win.exe" -File -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending | Select-Object -First 1
-    if ($rtExe) {
-        $sig = Get-AuthenticodeSignature $rtExe.FullName
-        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-            Write-Host "🔴 $($rtExe.Name) ليس موقّعاً من Microsoft — لن يُشغَّل. لم يتغيّر شيء." -ForegroundColor Red; exit 1
-        }
-        Write-Host "  - تثبيت $($rtExe.Name) (موقّع من Microsoft)..." -ForegroundColor Gray
-        $rtProc = Start-Process $rtExe.FullName -ArgumentList '/install', '/quiet', '/norestart' -PassThru -Wait
-        Write-Host "  - انتهى المثبّت برمز $($rtProc.ExitCode) (‎0 أو 3010 = نجح)." -ForegroundColor Gray
-    }
-    if (-not (Test-AspNetRuntime)) {
-        Write-Host "🔴 توقف آمن — لم يتغيّر شيء والنظام الحالي يعمل كما هو." -ForegroundColor Red
-        Write-Host "   1) نزّل «ASP.NET Core Runtime $($needVer.Major)» ← Windows ← **Hosting Bundle** (الاسم يبدأ بـ dotnet-hosting):" -ForegroundColor Yellow
-        Write-Host "      https://dotnet.microsoft.com/download/dotnet/$($needVer.Major).0" -ForegroundColor Cyan
-        Write-Host "   2) ثبّته، أو ضعه بجوار dms-api.zip، ثم أعد تشغيل هذه المرحلة. (لا «x64 Installer» وحده: بلا ‎.NET Runtime.)" -ForegroundColor Yellow
-        exit 1
-    }
-}
-Write-Host "  ✔ إطار ASP.NET Core $($needVer.Major) موجود (المطلوب $needVer فأحدث)." -ForegroundColor Green
 
+# 🔐 الخادم لا يكشف إصداره للطلب المجهول (ADR-054) ⟵ الإصدار من الملف نفسه.
 # قراءة الإصدار الحالي قبل التحديث من الملف المثبَّت
 $oldVersion = Get-DmsVersion "C:\DMS\api\Dms.Api.dll"
 Write-Host "  ✔ التثبيت القائم سليم (الإصدار الحالي قبل التحديث: $oldVersion)." -ForegroundColor Green
@@ -141,29 +93,18 @@ Write-Host "  ✔ التثبيت القائم سليم (الإصدار الحا�
 # حفظ نسخة من ملف الأسرار في الذاكرة كحزام أمان إضافي
 $prodConfigBytes = [System.IO.File]::ReadAllBytes($prodConfigPath)
 
-# القاعدة التي يستعملها النظام فعلاً — من إعداده لا من تخمين: نسخةٌ من قاعدةٍ أخرى ليست نسخة أمان.
-$connText = ([Text.Encoding]::UTF8.GetString($prodConfigBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json).ConnectionStrings.Default
-$sqlBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-# مكتبة PowerShell أقدم من مكتبة الخادم وترفض كلماتٍ يعرفها ⟵ نأخذ الاسم والخادم وبيانات الدخول وحدها.
-foreach ($part in "$connText".Split(';')) {
-    $k, $v = $part.Split('=', 2); if (-not $v) { continue }
-    switch -Regex ($k.Trim()) {
-        '^(Server|Data Source)$'            { $sqlBuilder['Data Source'] = $v.Trim() }
-        '^(Database|Initial Catalog)$'      { if (-not $DbName) { $DbName = $v.Trim() } }
-        '^(User Id|UID|User)$'              { $sqlBuilder['User ID'] = $v.Trim() }
-        '^(Password|PWD)$'                  { $sqlBuilder['Password'] = $v }
-    }
-}
-if (-not $DbName -or -not $sqlBuilder['Data Source']) { Write-Host "🔴 تعذّرت قراءة اسم القاعدة من الإعداد. لم يتغيّر شيء." -ForegroundColor Red; exit 1 }
-if (-not $sqlBuilder['User ID']) { $sqlBuilder['Integrated Security'] = $true }
-$sqlBuilder['Initial Catalog'] = 'master'; $sqlBuilder['TrustServerCertificate'] = $true
-Write-Host "  ✔ قاعدة البيانات: $DbName" -ForegroundColor Green
+# القاعدة والمنفذ اللذان يستعملهما النظام فعلاً — من إعداده لا من تخمين: نسخةٌ من قاعدةٍ أخرى ليست نسخة أمان.
+$dms = Get-DmsConfig 'C:\DMS'
+if (-not $DbName) { $DbName = $dms.Database }
+if (-not $DbName) { Write-Host "🔴 تعذّرت قراءة اسم القاعدة من الإعداد. لم يتغيّر شيء." -ForegroundColor Red; exit 1 }
+$apiUrl = "http://localhost:$($dms.ApiPort)/api/system/status"
+Write-Host "  ✔ قاعدة البيانات: $DbName · منفذ الخادم: $($dms.ApiPort)" -ForegroundColor Green
 
 # يردّ الخادم؟ — «الخدمة Running» لا تكفي: قد تقلع ثم تموت، أو تبقى في المهاجرات.
 function Wait-Api([int]$Seconds) {
     $until = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $until) {
-        try { return Invoke-RestMethod -Uri "http://localhost:5080/api/system/status" -TimeoutSec 5 } catch { Start-Sleep -Seconds 2 }
+        try { return Invoke-RestMethod -Uri $apiUrl -TimeoutSec 5 } catch { Start-Sleep -Seconds 2 }
     }
     return $null
 }
@@ -174,13 +115,20 @@ function Stop-Dms {
     }
     Get-Process -Name "Dms.Api" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
-# الرجوع إلى الملفات السابقة. القاعدة لا تُمسّ: المهاجرات إضافةٌ بحتة والنسخة السابقة تعمل معها.
+# الرجوع إلى ما قبل التحديث: الملفات، **والقاعدة إن غيّرتها النسخة الجديدة**.
+# لا يضيع شيءٌ كتبه أحد: الخدمة أُوقفت قبل النسخة، ولم يعُد النظام للعمل بعدها.
 function Restore-Previous([string]$Why) {
     Write-Host "`n🔴 $Why — رجوعٌ تلقائيّ إلى النسخة السابقة..." -ForegroundColor Red
     Stop-Dms
+    # ملفاتٌ جاءت بها النسخة الجديدة وحدها تُزال — فيرجع المجلد كما كان لا خليطاً من نسختين.
+    Get-ChildItem -Path "C:\DMS\api" -Recurse -File | Where-Object { -not (Test-Path -LiteralPath ($_.FullName.Replace("C:\DMS\api", "$rollbackDir\api"))) } | Remove-Item -Force -ErrorAction SilentlyContinue
     Copy-Item -Path "$rollbackDir\api\*" -Destination "C:\DMS\api" -Recurse -Force
     Get-ChildItem -Path "C:\DMS\app" | Remove-Item -Force -Recurse -ErrorAction SilentlyContinue
     Copy-Item -Path "$rollbackDir\app\*" -Destination "C:\DMS\app" -Recurse -Force
+    if ($schemaBefore -and (Get-DmsSchema $dms.Master $DbName) -ne $schemaBefore) {
+        try { Restore-DmsDatabase $dms.Master $DbName $bakFile; Write-Host "✔ رجعت قاعدة البيانات أيضاً كما كانت قبل التحديث." -ForegroundColor Green }
+        catch { Write-Host "⚠️ لم ترجع القاعدة ($($_.Exception.Message)). النسخة السابقة تعمل معها، ونسختها محفوظة: $bakFile" -ForegroundColor Yellow }
+    }
     Start-Service -Name "DmsApi" -ErrorAction SilentlyContinue
     if (Wait-Api 120) { Write-Host "✔ النسخة السابقة ($oldVersion) تعمل من جديد." -ForegroundColor Green }
     else { Write-Host "🔴 النسخة السابقة لا تردّ بعد. ملفاتها في $rollbackDir ونسخة القاعدة: $bakFile" -ForegroundColor Red }
@@ -216,13 +164,9 @@ Write-Host "`n[4/7] إيقاف الخدمة وأخذ نسخة من قاعدة ا
 Stop-Dms
 $bakFile = "C:\DMS\data\backups\${DbName}_pre_update_${stamp}.bak"
 try {
-    $cn = New-Object System.Data.SqlClient.SqlConnection $sqlBuilder.ConnectionString
-    $cn.Open()
-    foreach ($q in "BACKUP DATABASE [$($DbName.Replace(']', ']]'))] TO DISK = @f WITH INIT, COPY_ONLY, CHECKSUM", "RESTORE VERIFYONLY FROM DISK = @f WITH CHECKSUM") {
-        $cm = $cn.CreateCommand(); $cm.CommandTimeout = 1800; $cm.CommandText = $q
-        [void]$cm.Parameters.AddWithValue('@f', $bakFile); [void]$cm.ExecuteNonQuery()
-    }
-    $cn.Close()
+    Invoke-DmsSql $dms.Master "BACKUP DATABASE $(Format-DmsName $DbName) TO DISK = @f WITH INIT, COPY_ONLY, CHECKSUM" @{ f = $bakFile }
+    Invoke-DmsSql $dms.Master "RESTORE VERIFYONLY FROM DISK = @f WITH CHECKSUM" @{ f = $bakFile }
+    $schemaBefore = Get-DmsSchema $dms.Master $DbName
     Write-Host "  ✔ نسخة القاعدة أُخذت وفُحصت: $bakFile" -ForegroundColor Green
 } catch {
     # 🔴 كان «تنبيهاً غير حرج» ويكمل: مهاجراتٌ تُطبَّق على قاعدةٍ بلا نسخة.
@@ -285,7 +229,7 @@ foreach ($s in $svcs) {
 }
 
 $newVersion = Get-DmsVersion "C:\DMS\api\Dms.Api.dll"
-Write-Host "  ✔ الخادم يردّ محلياً (5080): الإصدار المثبَّت = $newVersion · الصيانة = $($localRes.maintenance)" -ForegroundColor Green
+Write-Host "  ✔ الخادم يردّ محلياً ($($dms.ApiPort)): الإصدار المثبَّت = $newVersion · الصيانة = $($localRes.maintenance)" -ForegroundColor Green
 
 try {
     $domainRes = Invoke-RestMethod -Uri "https://$Domain/api/system/status" -TimeoutSec 10

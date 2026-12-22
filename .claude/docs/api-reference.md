@@ -575,7 +575,8 @@ dueFrom, dueTo, isOverdue, mineOnly, search`.
 - 🔒 **تشفير النسخ (ADR-072)** — السوبر أدمن، تحت `/backup`: `GET encryption` · `POST encryption/prepare` `{accountPassword,password}` ⟵ `{recoveryCode}` (مرّةً واحدة) ·
   `encryption/confirm` `{codeTail}` · `encryption/password` `{currentSecret,newPassword}` · `encryption/test` `{secret}` ⟵ `{kind}` · `encryption/disable` `{accountPassword}` ·
   `GET drives` · `POST drives/copy` `{root,full}` ⟵ 202. و`{id}/restore` و`uploads/{id}/complete` يقبلان `secret` (**400** إن غاب أو أخطأ، والرفع باقٍ).
-- 🌐 **القائمة البيضاء (ADR-071)** — السوبر أدمن: `GET /system/network` · `PUT /system/network` بـ`{mode: Off|Watch|Enforce, entries:[{value,note}], remoteUsers:[]}`
+- 🌐 **القائمة البيضاء (ADR-071)** — السوبر أدمن: `GET /system/network` · `PUT /system/network` بـ`{mode: Off|Watch|Enforce, entries:[{value,note}], remoteUsers:[], autoOffice?}`
+  — و`autoOffice` غائبٌ = كما هو (**400** إن تعذّرت معرفة العنوان) · والردّ يحمل `officeAddresses` · `officeChangedAt` · `officeSeenAt` · و`lan` (`null` ما لم يُشغَّل — ADR-073)
   (400 لسطرٍ خاطئ أو قائمةٍ تُخرج حافظَها). والممنوع **403** بـ`{error, network:true}`، وفي التجديد **503** · و`/system/status` يعيد `networkBlocked` (`null` = لا يُعرف) و`clientAddress`.
 - 🔒 **قفل الخمول (ADR-069):** `POST /auth/unlock` بـ`{password}` ⟵ **204** · الخاطئة **400** وتُحسب، والخامسة **403** وتُنهي الجلسات ·
   `PUT /system/idle-lock` بـ`{minutes}` (0 · 5 · 10 · 15 · 30 · 60) للسوبر أدمن · و`/system/status` يعيد `idleLockMinutes` للمصادَق وحده.

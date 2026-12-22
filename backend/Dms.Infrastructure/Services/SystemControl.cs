@@ -62,6 +62,9 @@ public interface ISystemControl
     /// <summary>يحفظ قواعد <b>سبق التحقّق منها</b> بـ<see cref="NetworkAccess.Validate"/>.</summary>
     void SetNetwork(NetworkRules rules);
 
+    /// <summary>عنوانٌ جديد للمكتب (ADR-073) — <c>false</c> إن أوقف المالك التعرّف أثناء الفحص.</summary>
+    bool SetOfficeAddress(List<string> current);
+
     /// <summary>دقائق الخمول قبل قفل الشاشة — <c>0</c> متوقّف (ADR-069).</summary>
     int IdleLockMinutes { get; }
 
@@ -107,6 +110,16 @@ public sealed class SystemControl : ISystemControl
     public void SetNetwork(NetworkRules rules)
     {
         lock (_gate) Save(_doc with { Network = rules });
+    }
+
+    public bool SetOfficeAddress(List<string> current)
+    {
+        lock (_gate)
+        {
+            if (_doc.Network?.Office is null) return false;
+            Save(_doc with { Network = _doc.Network with { Office = new OfficeAddress(current, DateTime.UtcNow) } });
+            return true;
+        }
     }
 
     public int IdleLockMinutes { get { lock (_gate) return IdleLock.Resolve(_doc.IdleLockMinutes); } }
@@ -261,6 +274,7 @@ public sealed class SystemControl : ISystemControl
             SavedAnnouncementTexts ?? [],
             IdleLockMinutes,
             Network is null ? null : new NetworkRules(Network.Mode,
-                [.. (Network.Entries ?? []).Where(e => !string.IsNullOrWhiteSpace(e?.Value))], Network.RemoteUsers ?? []));
+                [.. (Network.Entries ?? []).Where(e => !string.IsNullOrWhiteSpace(e?.Value))], Network.RemoteUsers ?? [],
+                Network.Office is null ? null : new OfficeAddress(Network.Office.Current ?? [], Network.Office.ChangedAtUtc)));
     }
 }

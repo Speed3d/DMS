@@ -57,7 +57,7 @@ class BookPaper extends StatelessWidget {
   final SignaturePlacement placement;
   final Widget body;
 
-  static const _head = TextStyle(fontFamily: 'Amiri', fontWeight: FontWeight.w600, color: Color(0xFF111111));
+  static const _head = TextStyle(fontFamily: 'Amiri', fontFamilyFallback: ['Cairo'], fontWeight: FontWeight.w600, color: Color(0xFF111111));
 
   @override
   Widget build(BuildContext context) {
