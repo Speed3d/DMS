@@ -25,6 +25,7 @@ import 'backup_screen.dart';
 import 'employee_list_screen.dart';
 import 'payroll_years_screen.dart';
 import 'profile_screen.dart';
+import 'recycle_bin_screen.dart';
 import 'case_files_screen.dart';
 import 'task_board_screen.dart';
 import 'task_list_screen.dart';
@@ -133,6 +134,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       const TaskListScreen(),       // 12 — المهام (ADR-037)
       const TaskBoardScreen(),      // 13 — لوحة المهام (الدفعة ٧)
       const CaseFilesScreen(),      // 14 — المعاملات (ADR-045)
+      const RecycleBinScreen(),     // 15 — سلة المحذوفات (ADR-068)
     ];
 
     if (_index >= pages.length) _index = 0;
@@ -350,10 +352,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         // ⚠️ **أحد القسمين لا كلاهما** (ADR-045): المعاملة تجمع نوعين، ومَن يملك الصادر
         //    وحده له فيها معاملاتٌ كلُّ كتبها صادر. ومرآتُه في الخادم `RequireReadAccess`.
         14 => session.hasModule('Incoming') || session.hasModule('Outgoing'),
+        15 => canSeeRecycleBin(canManageUsers, session.modules),
         _ => false,
       };
 
   String _getPageTitle(int index, bool canManageUsers, bool isSuper) => switch (index) {
+        15 => 'سلة المحذوفات',
         14 => 'المعاملات',
         0 => 'الرئيسية',
         1 => 'مسوّداتي',
@@ -373,6 +377,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       };
 
   String _getPageSubtitle(int index, bool canManageUsers, bool isSuper) => switch (index) {
+        15 => 'ما حُذف من الكتب والمستندات والمهام — واستعادتُه',
         14 => 'خيوطُ المراسلات — الوارد والصادر في قضيةٍ واحدة',
         0 => 'نظرة عامة على نشاط الشركة',
         1 => 'ما كتبته ولم يُرسَل بعد — يُحفظ تلقائياً على هذا الجهاز',

@@ -79,6 +79,11 @@ public class IncomingBook
     public int? DeletedByUserId { get; set; }
     public DateTime? DeletedAt { get; set; }
 
+    /// <summary>
+    /// معرّفات الكتب الصادرة التي كان مرتبطاً بها <b>لحظة حذفه</b> — لتعود الروابط مع استعادته (ADR-068). فارغٌ لكل كتابٍ حيّ.
+    /// </summary>
+    public string? DeletedReplyLinks { get; set; }
+
     // العلاقات (Navigation Properties)
     public Entity? Entity { get; set; }
 }

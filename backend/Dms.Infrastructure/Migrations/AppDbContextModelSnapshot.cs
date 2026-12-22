@@ -1324,6 +1324,9 @@ namespace Dms.Infrastructure.Migrations
                     b.Property<int?>("DeletedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("DeletedReplyLinks")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int?>("DocumentTypeId")
                         .HasColumnType("int");
 
@@ -1580,6 +1583,9 @@ namespace Dms.Infrastructure.Migrations
 
                     b.Property<int?>("DeletedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<string>("DeletedReplyLinks")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("EntityId")
                         .HasColumnType("int");

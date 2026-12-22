@@ -10,6 +10,7 @@ import '../core/company_providers.dart';
 import '../core/form_drafts.dart';
 import '../core/session.dart';
 import '../core/system_status.dart';
+import '../screens/recycle_bin_screen.dart' show canSeeRecycleBin;
 import 'backup_alert.dart';
 import 'version_tag.dart';
 
@@ -52,7 +53,9 @@ class Sidebar extends ConsumerWidget {
   bool get _showSettings => canManageUsers && modules.contains('Settings');
   bool get _showUsers => canManageUsers && modules.contains('Users');
   bool get _showBackup => isSuperAdmin && modules.contains('Backup');
-  bool get _showAdminSection => _showSettings || _showUsers || _showBackup;
+  /// `canManageUsers` هنا تعني «مدير فأعلى» — وهو حدُّ السلة في الخادم (ADR-068).
+  bool get _showRecycleBin => canSeeRecycleBin(canManageUsers, modules);
+  bool get _showAdminSection => _showSettings || _showUsers || _showBackup || _showRecycleBin;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -181,6 +184,7 @@ class Sidebar extends ConsumerWidget {
             ),
             if (_showSettings) _buildItem(6, Icons.settings_rounded, 'الإعدادات والقوالب'),
             if (_showUsers) _buildItem(7, Icons.people_alt_rounded, 'المستخدمون'),
+            if (_showRecycleBin) _buildItem(15, Icons.delete_outline_rounded, 'سلة المحذوفات'),
             // 🔴 **شارةُ تأخّر النسخة الكاملة** (طلب المالك 2026-09-09) — للسوبر أدمن
             //    وحده، وتحمل **عدد الأيام** بلونٍ يتصاعد مع الإلحاح. والبند نفسه محجوبٌ
             //    عن غيره أصلاً، فالشارة لا تُسرّب شيئاً.

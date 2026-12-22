@@ -1,3 +1,4 @@
+using Dms.Infrastructure.RecycleBin;
 using Dms.Domain;
 using Dms.Infrastructure.Notifications;
 using Dms.Infrastructure.Persistence;
@@ -81,6 +82,7 @@ public interface IIncomingService
     /// <summary>ربطُ صادرٍ معتمد بعدّة واردات دفعةً واحدة — يُستعمل عند إنشاء الصادر وتعديله.</summary>
     Task LinkOutgoingToManyAsync(int outgoingId, IReadOnlyList<int> incomingIds, CancellationToken ct = default);
     Task SoftDeleteAsync(int id, CancellationToken ct = default);
+    Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default);
     Task<List<MovementLogData>> GetMovementsAsync(int incomingId, CancellationToken ct = default);
 }
 
@@ -691,7 +693,9 @@ public sealed class IncomingService(
         //    بلا حذفٍ ناعم، وصفٌّ يشير إلى كتابٍ محذوف **يختفي من كل استعلام** (الملاحة
         //    الإلزامية نحو جدولٍ مفلتر) — فيبقى الطرف الآخر «تم الرد» بردٍّ لا يُرى،
         //    و«فكّ الربط» يقول «غير مرتبط»: طريقٌ مسدودٌ صامت.
-        db.BookReplies.RemoveRange(db.BookReplies.Where(r => r.IncomingId == id));
+        var links = await db.BookReplies.Where(r => r.IncomingId == id).ToListAsync(ct);
+        book.DeletedReplyLinks = RecycleBinRules.PackLinks(links.Select(l => l.OutgoingId));   // لتعود مع الاستعادة (ADR-068)
+        db.BookReplies.RemoveRange(links);
 
         book.IsDeleted = true;
         book.DeletedByUserId = current.UserId;
@@ -699,6 +703,46 @@ public sealed class IncomingService(
         
         audit.Add("Delete", nameof(IncomingBook), id.ToString(), "حذف ناعم", book.CompanyId);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>استعادة واردٍ من سلة المحذوفات (ADR-068) — رقمُه لا يُعاد استعماله فيعود به دائماً.</summary>
+    public async Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default)
+    {
+        var companyId = current.ActiveCompanyId ?? throw new ValidationException("اختر الشركة أولاً.");
+        var book = await db.IncomingBooks.IgnoreQueryFilters()
+                       .FirstOrDefaultAsync(b => b.IncomingId == id && b.CompanyId == companyId && b.IsDeleted, ct)
+                   ?? throw new NotFoundException("الكتاب غير موجود في سلة المحذوفات.");
+        if (RecycleBinRules.IncomingBlocker(book.Status, current.Role!.Value) is { } why) throw new ForbiddenException(why);
+
+        var links = RecycleBinRules.UnpackLinks(book.DeletedReplyLinks);
+        book.IsDeleted = false;
+        book.DeletedByUserId = null;
+        book.DeletedAt = null;
+        book.DeletedReplyLinks = null;
+        if (book.CaseFileId is { } cf && !await db.CaseFiles.AnyAsync(c => c.CaseFileId == cf, ct))
+            book.CaseFileId = null;   // طُويت معاملتُه أو دُمجت أثناء غيابه
+
+        // المعتمد الحيّ وحده: صادرٌ عاد مسودّةً لم يعُد ردّاً.
+        var alive = links.Count == 0 ? [] : await db.OutgoingBooks
+            .Where(o => links.Contains(o.OutgoingId) && o.Status == BookStatus.Final).Select(o => o.OutgoingId).ToListAsync(ct);
+        foreach (var o in alive)
+            db.BookReplies.Add(new BookReply
+            {
+                IncomingId = id, OutgoingId = o, CompanyId = companyId, LinkedByUserId = current.UserId, LinkedAt = DateTime.UtcNow,
+            });
+
+        db.MovementLogs.Add(new MovementLog
+        {
+            CompanyId = companyId, IncomingId = id, Action = "Restored",
+            Description = $"استُعيد من سلة المحذوفات — {reason}",
+            PerformedByUserId = current.UserId!.Value, PerformedAt = DateTime.UtcNow,
+        });
+        audit.Add("RestoreDeleted", nameof(IncomingBook), id.ToString(), $"{book.IncomingNumber} · السبب: {reason}", companyId);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (e is DbUpdateConcurrencyException || e.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+        { throw new ConflictException("استعاد غيرُك هذا الكتاب للتوّ."); }
+        return new RestoreResult(book.IncomingNumber, true,
+            $"عاد الكتاب {book.IncomingNumber} إلى الوارد." + (alive.Count > 0 ? $" وعاد ربطه بـ{alive.Count} صادر." : ""));
     }
 
     public async Task<List<MovementLogData>> GetMovementsAsync(int incomingId, CancellationToken ct = default)

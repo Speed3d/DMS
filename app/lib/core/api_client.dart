@@ -384,6 +384,17 @@ class ApiClient {
   /// يفشل بـ409 إن كان النوع مستخدَماً في وارد أو أرشيف (الخادم يذكر العدد).
   Future<void> deleteDocumentType(int id) => _delete('/document-types/$id');
 
+  // ---------- سلة المحذوفات (ADR-068) ----------
+  Future<RecyclePage> recycleBin({String? kind, String? search}) async => RecyclePage.fromJson(
+      await _get('/recycle-bin', query: {
+        'kind': ?kind,
+        if (search != null && search.trim().isNotEmpty) 'search': search,
+      }) as Map<String, dynamic>);
+
+  /// يعيد رسالة الخادم — وهي تقول هل عاد برقمه أم مسودّةً بلا رقم.
+  Future<String> restoreDeleted(String kind, int id, String reason) async =>
+      ((await _post('/recycle-bin/$kind/$id/restore', {'reason': reason})) as Map<String, dynamic>)['message'] as String;
+
   // ---------- الوارد ----------
   Future<List<IncomingListItem>> incomingList({
     String? search, String? status, int? entityId,

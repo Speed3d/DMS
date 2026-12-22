@@ -18,7 +18,7 @@ public class OutgoingMovement
     public int OutgoingId { get; set; }
     public OutgoingBook? OutgoingBook { get; set; }
 
-    /// <summary>رمز الإجراء — `Created` · `Edited` · `Approved` · `EditedApproved` · `LinkedIncoming` · `UnlinkedIncoming` · `Deleted`.</summary>
+    /// <summary>رمز الإجراء — `Created` · `Edited` · `Approved` · `EditedApproved` · `LinkedIncoming` · `UnlinkedIncoming` · `Deleted` · `Restored`.</summary>
     public string Action { get; set; } = string.Empty;
 
     /// <summary>الوصف للعرض — محايدٌ لا يحمل رقم كتابٍ من وحدةٍ أخرى.</summary>
@@ -47,6 +47,7 @@ public static class OutgoingActions
     public const string LinkedIncoming = "LinkedIncoming";
     public const string UnlinkedIncoming = "UnlinkedIncoming";
     public const string Deleted = "Deleted";
+    public const string Restored = "Restored";
 }
 
 /// <summary>ما يُقارَن بين نسختين من الصادر لمعرفة ما تغيّر.</summary>

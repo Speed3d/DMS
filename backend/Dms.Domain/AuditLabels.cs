@@ -24,6 +24,7 @@ public static class AuditLabels
         ["Create"] = "إنشاء",
         ["Update"] = "تعديل",
         ["Delete"] = "حذف",
+        ["RestoreDeleted"] = "استعادة من سلة المحذوفات",
         ["Link"] = "ربط",
         ["Merge"] = "دمج معاملتين",
         ["Unlink"] = "فكّ ربط",

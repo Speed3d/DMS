@@ -62,6 +62,11 @@ public sealed class VerifyController(AppDbContext db, IOptions<QrSigningOptions>
                 .ToListAsync(ct))
             .Select(b => (b.IsDeleted, Candidate: new LegacyQrVerdict.Candidate(b.QrContent, DateOnly.FromDateTime(b.Date).ToString("yyyy-MM-dd"), b.Entity)))   // صيغة الختم نفسها (QrSigner)
             .ToList();
+        // 🔴 كتابٌ استُعيد **مسودّةً بلا رقم** (ADR-068) يحمل ختمه القديم ولا يحمل رقمه — فيُحسب مع المحذوف:
+        //    وإلا طابقت ورقتُه تاريخَ وجهةَ الكتاب الذي أخذ رقمها فقيل عنها «صادرة».
+        var signed = req.QrContent.Trim();
+        if (await db.OutgoingBooks.IgnoreQueryFilters().AnyAsync(b => b.Status != BookStatus.Final && b.QrContent == signed, ct))
+            holders.Add((true, new LegacyQrVerdict.Candidate(signed, result.Date, result.Entity)));
         var found = LegacyQrVerdict.IsGenuine(req.QrContent, result.Date, result.Entity,
             holders.Where(h => !h.IsDeleted).Select(h => h.Candidate).FirstOrDefault(),
             holders.Where(h => h.IsDeleted).Select(h => h.Candidate).ToList());

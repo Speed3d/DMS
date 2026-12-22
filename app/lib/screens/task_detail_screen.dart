@@ -988,7 +988,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('حذف المهمة'),
-        content: Text('هل تحذف «${t.title}»؟ الحذف ناعمٌ ويبقى سجلُّها.'),
+        content: Text('تُنقل «${t.title}» إلى سلة المحذوفات، ويستطيع المدير فأعلى استعادتها منها.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),

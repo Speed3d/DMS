@@ -1,3 +1,4 @@
+using Dms.Infrastructure.RecycleBin;
 using Dms.Domain;
 using Dms.Infrastructure.Incoming;
 using Dms.Infrastructure.Persistence;
@@ -69,6 +70,7 @@ public interface IArchiveService
     Task<ArchiveDoc> CreateAsync(CreateArchiveInput input, CancellationToken ct = default);
     Task<ArchiveDoc> UpdateAsync(int id, UpdateArchiveInput input, CancellationToken ct = default);
     Task SoftDeleteAsync(int id, CancellationToken ct = default);
+    Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default);
 }
 
 public sealed class ArchiveService(
@@ -298,6 +300,21 @@ public sealed class ArchiveService(
         doc.DeletedAt = DateTime.UtcNow;
         audit.Add("Delete", nameof(ArchiveDoc), id.ToString(), "حذف ناعم", doc.CompanyId);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>استعادة أضبارةٍ من سلة المحذوفات (ADR-068).</summary>
+    public async Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default)
+    {
+        var companyId = current.ActiveCompanyId ?? throw new ValidationException("اختر الشركة أولاً.");
+        var doc = await db.ArchiveDocs.IgnoreQueryFilters()
+                      .FirstOrDefaultAsync(a => a.ArchiveId == id && a.CompanyId == companyId && a.IsDeleted, ct)
+                  ?? throw new NotFoundException("المستند غير موجود في سلة المحذوفات.");
+        doc.IsDeleted = false;
+        doc.DeletedByUserId = null;
+        doc.DeletedAt = null;
+        audit.Add("RestoreDeleted", nameof(ArchiveDoc), id.ToString(), $"{doc.ArchiveNumber} · السبب: {reason}", companyId);
+        await db.SaveChangesAsync(ct);
+        return new RestoreResult(doc.ArchiveNumber, true, $"عاد المستند {doc.ArchiveNumber} إلى الأرشيف.");
     }
 
     // ---------------- مساعدات ----------------

@@ -307,7 +307,7 @@ class _IncomingDetailScreenState extends ConsumerState<IncomingDetailScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('تأكيد الحذف'),
-        content: const Text('هل أنت متأكد من حذف هذا الكتاب الوارد نهائياً؟'),
+        content: const Text('يُنقل هذا الكتاب إلى سلة المحذوفات، ويستطيع المدير فأعلى استعادته منها.'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),

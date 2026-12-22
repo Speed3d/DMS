@@ -1,3 +1,4 @@
+using Dms.Infrastructure.RecycleBin;
 using Dms.Domain;
 using Dms.Infrastructure.Notifications;
 using Dms.Infrastructure.Persistence;
@@ -54,6 +55,7 @@ public interface ITaskService
     Task<DmsTask> CreateAsync(CreateTaskInput input, CancellationToken ct = default);
     Task<DmsTask> UpdateAsync(int id, UpdateTaskInput input, CancellationToken ct = default);
     Task DeleteAsync(int id, CancellationToken ct = default);
+    Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default);
 
     Task<DmsTask> ChangeStatusAsync(int id, DmsTaskStatus to, string? reason, CancellationToken ct = default);
     Task<DmsTask> UpdateProgressAsync(int id, int percent, string? comment, string? reason, CancellationToken ct = default);
@@ -483,6 +485,22 @@ public sealed class TaskService(
         audit.Add("Delete", nameof(DmsTask), task.TaskId.ToString(),
             $"حذف مهمة {task.TaskNumber}", task.CompanyId);
         await SaveGuardedAsync(ct);
+    }
+
+    /// <summary>استعادة مهمةٍ من سلة المحذوفات (ADR-068) — بحالتها ونسبتها وتعليقاتها كما كانت.</summary>
+    public async Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default)
+    {
+        var companyId = current.ActiveCompanyId ?? throw new ValidationException("اختر الشركة أولاً.");
+        var task = await db.DmsTasks.IgnoreQueryFilters()
+                       .FirstOrDefaultAsync(t => t.TaskId == id && t.CompanyId == companyId && t.IsDeleted, ct)
+                   ?? throw new NotFoundException("المهمة غير موجودة في سلة المحذوفات.");
+        task.IsDeleted = false;
+        task.DeletedByUserId = null;
+        task.DeletedAt = null;
+        AddUpdate(task, DmsTaskUpdateType.Edited, null, null, reason, $"استُعيدت من سلة المحذوفات — {reason}");
+        audit.Add("RestoreDeleted", nameof(DmsTask), id.ToString(), $"{task.TaskNumber} · السبب: {reason}", companyId);
+        await SaveGuardedAsync(ct);
+        return new RestoreResult(task.TaskNumber, true, $"عادت المهمة {task.TaskNumber} إلى المهام.");
     }
 
     // ─────────────────────────── الحالة والتقدّم ───────────────────────────

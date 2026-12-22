@@ -2,6 +2,8 @@
 
 > المصدر: `Dms.Domain`. مُطبّق عبر migration `InitialCreate` على SQL Server.
 
+> 🗑️ **المهاجرة 37 (`AddDeletedReplyLinks` — ADR-068):** `DeletedReplyLinks nvarchar(max) NULL` على `OutgoingBooks` و`IncomingBooks` — معرّفات روابط الردّ لحظة الحذف («3,5»)، وتُفرَّغ مع الاستعادة.
+
 > 🔎 **المهاجرة 36 (`AddOutgoingBodySearch` — ADR-067):** `OutgoingBooks.BodySearch nvarchar(max) COLLATE Latin1_General_100_BIN2 NULL` — نصّ المتن وجداوله موحَّداً للبحث. يشتقّه `AppDbContext`، و`null` = يُعبَّأ عند الإقلاع.
 
 ## الكيانات

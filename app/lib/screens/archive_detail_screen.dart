@@ -120,7 +120,7 @@ class _State extends ConsumerState<ArchiveDetailScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('تأكيد الحذف'),
-        content: const Text('هل أنت متأكد من نقل هذا المستند إلى سلة المهملات؟'),
+        content: const Text('يُنقل هذا المستند إلى سلة المحذوفات، ويستطيع المدير فأعلى استعادته منها.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
           FilledButton.icon(

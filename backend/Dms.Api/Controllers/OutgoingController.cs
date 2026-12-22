@@ -266,7 +266,7 @@ public sealed class OutgoingController(
         b.OutgoingId, b.CompanyId, b.Number, b.Year, b.SerialNo, b.Date,
         b.EntityId, entityName, b.TemplateId, b.HeaderPhrase, b.SignatoryName, b.SignatoryTitle, b.Subject, b.BodyHtml,
         b.Status, b.Amount, b.Currency, b.ExchangeRate, b.AmountInIqd,
-        b.QrContent, b.GeneratedPdfBlobKey != null, b.ApprovedByUserId, b.ApprovedAt,
+        b.Status == BookStatus.Final ? b.QrContent : null, b.GeneratedPdfBlobKey != null, b.ApprovedByUserId, b.ApprovedAt,
         b.CreatedAt, b.UpdatedAt, b.RowVersion is null ? "" : Convert.ToBase64String(b.RowVersion), canApprove, b.BodyJson,
         repliesTo ?? [],
         VerifyUrl(b),

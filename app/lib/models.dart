@@ -1838,3 +1838,45 @@ class NumberingInfoModel {
         companyPrefix: j['companyPrefix'] ?? '',
       );
 }
+
+// ─────────────── سلة المحذوفات (ADR-068) ───────────────
+
+class RecycleItem {
+  final String kind; // Outgoing · Incoming · Archive · Task
+  final int id;
+  final String? number, entityName;
+  final String title, deletedBy;
+  final DateTime deletedAt;
+
+  /// ما سيتغيّر عند الاستعادة (رقمٌ أخذه كتابٌ آخر).
+  final String? note;
+
+  /// سببُ منع هذا المستخدم من استعادته، أو `null`.
+  final String? blocked;
+
+  RecycleItem({
+    required this.kind, required this.id, required this.title, required this.deletedBy, required this.deletedAt,
+    this.number, this.entityName, this.note, this.blocked,
+  });
+
+  factory RecycleItem.fromJson(Map<String, dynamic> j) => RecycleItem(
+        kind: j['kind'] ?? '', id: j['id'], number: j['number'], title: j['title'] ?? '',
+        entityName: j['entityName'], deletedBy: j['deletedBy'] ?? '—',
+        deletedAt: parseInstant(j['deletedAt']), note: j['note'], blocked: j['blocked'],
+      );
+}
+
+class RecyclePage {
+  final String kind;
+  final List<({String kind, int count})> counts;
+  final int total;
+  final List<RecycleItem> items;
+  RecyclePage(this.kind, this.counts, this.total, this.items);
+
+  factory RecyclePage.fromJson(Map<String, dynamic> j) => RecyclePage(
+        j['kind'] ?? '',
+        [for (final c in (j['counts'] as List? ?? const [])) (kind: c['kind'] as String, count: c['count'] as int)],
+        j['total'] ?? 0,
+        [for (final i in (j['items'] as List? ?? const [])) RecycleItem.fromJson(i)],
+      );
+}

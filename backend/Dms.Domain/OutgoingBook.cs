@@ -75,6 +75,11 @@ public class OutgoingBook
     public int? DeletedByUserId { get; set; }
     public DateTime? DeletedAt { get; set; }
 
+    /// <summary>
+    /// معرّفات الواردات التي كان مرتبطاً بها <b>لحظة حذفه</b> — لتعود الروابط مع استعادته (ADR-068). فارغٌ لكل كتابٍ حيّ.
+    /// </summary>
+    public string? DeletedReplyLinks { get; set; }
+
     /// <summary>الكتب الواردة التي يردّ عليها هذا الصادر — **واحدٌ أو أكثر** (ADR-045).</summary>
     /// <remarks>
     /// ⚠️ **حلّ محلّ `ReplyToIncomingId` المفرد**: كتابٌ صادرٌ واحد يُجيب عدّة واردات عن

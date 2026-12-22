@@ -1,3 +1,4 @@
+using Dms.Infrastructure.RecycleBin;
 using System.Text.Json;
 using Dms.Documents.Storage;
 using Dms.Domain;
@@ -90,6 +91,7 @@ public interface IOutgoingService
     Task<NumberingInfoResult> GetNumberingInfoAsync(int? year = null, CancellationToken ct = default);
     Task EditAfterApprovalAsync(int id, EditApprovedInput input, CancellationToken ct = default);
     Task SoftDeleteAsync(int id, CancellationToken ct = default);
+    Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default);
     Task<byte[]> GetPdfAsync(int id, CancellationToken ct = default);
     Task<byte[]> GetWordAsync(int id, CancellationToken ct = default);
     Task<byte[]> PreviewPdfAsync(CreateOutgoingInput input, CancellationToken ct = default);
@@ -472,7 +474,9 @@ public sealed class OutgoingService(
         // ⚠️ **ولا تُخفَّض حالةُ الوارد هنا**: الخفضُ قرارٌ له قواعده في `BookReplyRules`،
         //    وحذفُ الصادر لا يعني أن الردّ لم يقع — بل أن مستنده أُزيل. يبقى الأثر في
         //    سجلّ الحركة، ويُنزلها المستخدم يدوياً إن شاء.
-        db.BookReplies.RemoveRange(db.BookReplies.Where(r => r.OutgoingId == id));
+        var links = await db.BookReplies.Where(r => r.OutgoingId == id).ToListAsync(ct);
+        book.DeletedReplyLinks = RecycleBinRules.PackLinks(links.Select(l => l.IncomingId));   // لتعود مع الاستعادة (ADR-068)
+        db.BookReplies.RemoveRange(links);
 
         var wasFinal = book.Status == BookStatus.Final && book.SerialNo.HasValue && book.Year.HasValue;
         var serialToFree = book.SerialNo;
@@ -645,6 +649,101 @@ public sealed class OutgoingService(
 
     /// <summary>يضيف حركةً للكتاب — تُحفظ مع العملية نفسها (لا سطرَ بلا عمليته ولا عمليةَ بلا سطرها).</summary>
     /// <remarks>⚠️ **بخاصية التنقّل لا بالمعرّف** — عند الإنشاء لا معرّف بعد، وEF يملؤه عند الحفظ.</remarks>
+    /// <summary>استعادة كتابٍ من سلة المحذوفات (ADR-068) — والصلاحية يفحصها <c>RecycleBinService</c>.</summary>
+    /// <remarks>
+    /// 🔴 <b>الرقم قد يكون لكتابٍ آخر الآن</b> (ADR-064: رقم المحذوف يُعاد استعماله). فالشاغرُ يعود به ويُرفع العداد إن لزم،
+    /// <b>والمأخوذ يعود مسودّةً بلا رقم</b> (قرار المالك). والفحص بعد قفل العداد — كالاعتماد تماماً.
+    /// <para>⚠️ <b>وختمُه الموقّع (<c>QrContent</c>) يبقى على المسودّة</b>: ورقتُه القديمة ما زالت بين يدي أحدهم، فيقال لمن
+    /// يمسحها «لم يعُد ضمن السجلّات» لا «تم التلاعب». ويُستبدل عند اعتماده.</para>
+    /// </remarks>
+    public async Task<RestoreResult> RestoreDeletedAsync(int id, string reason, CancellationToken ct = default)
+    {
+        var companyId = current.ActiveCompanyId ?? throw new ValidationException("اختر الشركة أولاً.");
+        RestoreResult? result = null;
+
+        try
+        {
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                // كلُّ محاولةٍ من الصفر: ما حُفظ في محاولةٍ انقطعت يُعدّ «غير متغيّر» في المتتبِّع، فتنجح الثانية بلا أن تكتب شيئاً.
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+                var book = await db.OutgoingBooks.IgnoreQueryFilters()
+                               .FirstOrDefaultAsync(b => b.OutgoingId == id && b.CompanyId == companyId && b.IsDeleted, ct)
+                           ?? throw new NotFoundException("الكتاب غير موجود في سلة المحذوفات.");
+                var oldNumber = book.Number;
+                var numbered = book.Status == BookStatus.Final && book is { SerialNo: not null, Year: not null };
+                var links = RecycleBinRules.UnpackLinks(book.DeletedReplyLinks);
+
+                var kept = !numbered
+                    || await numbering.TryRegisterManualSerialAsync(companyId, book.Year!.Value, CounterType, book.SerialNo!.Value, ct);
+
+                book.IsDeleted = false;
+                book.DeletedByUserId = null;
+                book.DeletedAt = null;
+                book.DeletedReplyLinks = null;
+                book.UpdatedAt = DateTime.UtcNow;
+                // المعاملة قد تكون طُويت أو دُمجت أثناء غيابه.
+                if (book.CaseFileId is { } cf && !await db.CaseFiles.AnyAsync(c => c.CaseFileId == cf, ct))
+                    book.CaseFileId = null;
+
+                var relinked = 0;
+                if (kept && book.Status == BookStatus.Final && links.Count > 0)
+                {
+                    // الواردات الحيّة وحدها (الفلتر العام نافذ) — وما حُذف منها يعيد رابطَه هو حين يُستعاد.
+                    var alive = await db.IncomingBooks.Where(b => links.Contains(b.IncomingId)).Select(b => b.IncomingId).ToListAsync(ct);
+                    foreach (var inc in alive)
+                    {
+                        db.BookReplies.Add(new BookReply
+                        {
+                            IncomingId = inc, OutgoingId = id, CompanyId = companyId,
+                            LinkedByUserId = current.UserId, LinkedAt = DateTime.UtcNow,
+                        });
+                        Log(book, OutgoingActions.LinkedIncoming, "عاد الربط بكتابٍ وارد مع الاستعادة", inc);
+                    }
+                    relinked = alive.Count;
+                }
+
+                string message;
+                if (!kept)
+                {
+                    // الرقم القديم وملفُّه يبقيان في إصدارٍ محفوظ — فالكتاب صدر به فعلاً يوماً.
+                    var last = await db.DocumentVersions.Where(v => v.DocType == OwnerType.Outgoing && v.DocId == id)
+                        .MaxAsync(v => (int?)v.VersionNo, ct) ?? 0;
+                    db.DocumentVersions.Add(new DocumentVersion
+                    {
+                        DocType = OwnerType.Outgoing, DocId = id, VersionNo = last + 1, SnapshotJson = Snapshot(book),
+                        ChangedByUserId = current.UserId!.Value, ChangedAt = DateTime.UtcNow,
+                        ChangeNote = $"استُعيد مسودّةً بلا رقم — كان {oldNumber} (الملف: {book.GeneratedPdfBlobKey})",
+                    });
+                    book.Status = BookStatus.Draft;
+                    book.Number = null; book.Year = null; book.SerialNo = null;
+                    book.ApprovedByUserId = null; book.ApprovedAt = null;
+                    book.GeneratedPdfBlobKey = null;
+                    message = $"عاد الكتاب مسودّةً بلا رقم لأن الرقم {oldNumber} لكتابٍ آخر الآن. اعتمده ليأخذ رقماً جديداً."
+                              + (links.Count > 0 ? " وحدّد الواردات التي يردّ عليها عند الاعتماد." : "");
+                }
+                else if (!numbered) message = "عادت المسودّة إلى قائمة الصادر.";
+                else message = $"عاد الكتاب برقمه {oldNumber}."
+                               + (relinked > 0 ? $" وعاد ربطه بـ{relinked} وارد." : "")
+                               + (relinked < links.Count ? " وبعض الواردات المرتبطة به محذوفةٌ الآن." : "");
+
+                audit.Add("RestoreDeleted", nameof(OutgoingBook), id.ToString(),
+                    $"{oldNumber ?? "مسودّة"}{(kept ? "" : " — بلا رقم")} · السبب: {reason}", companyId);
+                Log(book, OutgoingActions.Restored,
+                    $"استعادة من سلة المحذوفات{(kept ? "" : $" مسودّةً بلا رقم (كان {oldNumber})")} — {reason}");
+                result = new RestoreResult(book.Number, kept, message);
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            });
+        }
+        catch (DbUpdateConcurrencyException) { throw new ConflictException("استعاد غيرُك هذا الكتاب للتوّ."); }
+        catch (DbUpdateException e) when (e.InnerException is SqlException { Number: 2601 or 2627 })
+        { throw new ConflictException("سبق كتابٌ آخر إلى الرقم نفسه. أعِد المحاولة."); }
+        return result!;
+    }
+
     private void Log(OutgoingBook book, string action, string description, int? relatedIncomingId = null, string? details = null) =>
         db.OutgoingMovements.Add(new OutgoingMovement
         {

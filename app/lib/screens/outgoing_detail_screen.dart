@@ -282,14 +282,14 @@ class _OutgoingDetailScreenState extends ConsumerState<OutgoingDetailScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('تأكيد الحذف'),
-        content: const Text('هل أنت متأكد من نقل هذا الكتاب إلى سلة المهملات؟'),
+        content: const Text('يُنقل هذا الكتاب إلى سلة المحذوفات، ويستطيع المدير فأعلى استعادته منها.'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('حذف نهائي'),
+            child: const Text('حذف'),
           ),
         ],
       ),
