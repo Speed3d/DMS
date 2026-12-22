@@ -14,7 +14,7 @@
 param(
     [string]$SourceDrive = "D:\",
     [string]$Domain      = "dms.denland.net",
-    [string]$DbName      = "DmsTrial"
+    [string]$DbName      = ""          # فارغ = تُقرأ من appsettings.Production.json (الأصحّ)
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -23,7 +23,6 @@ $Host.UI.RawUI.WindowTitle = "DMS Toolkit - 09 تحديث نسخة مرفوعة 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "  🚀 [حاسبة التجربة] تحديث نسخة نظام DMS المرفوعة على الدومين" -ForegroundColor Cyan
 Write-Host "  الدومين المستهدف: https://$Domain" -ForegroundColor Yellow
-Write-Host "  قاعدة البيانات المحمية: $DbName" -ForegroundColor Yellow
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # التحقق من صلاحيات المسؤول (Administrator)
@@ -142,30 +141,69 @@ Write-Host "  ✔ التثبيت القائم سليم (الإصدار الحا�
 # حفظ نسخة من ملف الأسرار في الذاكرة كحزام أمان إضافي
 $prodConfigBytes = [System.IO.File]::ReadAllBytes($prodConfigPath)
 
+# القاعدة التي يستعملها النظام فعلاً — من إعداده لا من تخمين: نسخةٌ من قاعدةٍ أخرى ليست نسخة أمان.
+$connText = ([Text.Encoding]::UTF8.GetString($prodConfigBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json).ConnectionStrings.Default
+$sqlBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+# مكتبة PowerShell أقدم من مكتبة الخادم وترفض كلماتٍ يعرفها ⟵ نأخذ الاسم والخادم وبيانات الدخول وحدها.
+foreach ($part in "$connText".Split(';')) {
+    $k, $v = $part.Split('=', 2); if (-not $v) { continue }
+    switch -Regex ($k.Trim()) {
+        '^(Server|Data Source)$'            { $sqlBuilder['Data Source'] = $v.Trim() }
+        '^(Database|Initial Catalog)$'      { if (-not $DbName) { $DbName = $v.Trim() } }
+        '^(User Id|UID|User)$'              { $sqlBuilder['User ID'] = $v.Trim() }
+        '^(Password|PWD)$'                  { $sqlBuilder['Password'] = $v }
+    }
+}
+if (-not $DbName -or -not $sqlBuilder['Data Source']) { Write-Host "🔴 تعذّرت قراءة اسم القاعدة من الإعداد. لم يتغيّر شيء." -ForegroundColor Red; exit 1 }
+if (-not $sqlBuilder['User ID']) { $sqlBuilder['Integrated Security'] = $true }
+$sqlBuilder['Initial Catalog'] = 'master'; $sqlBuilder['TrustServerCertificate'] = $true
+Write-Host "  ✔ قاعدة البيانات: $DbName" -ForegroundColor Green
+
+# يردّ الخادم؟ — «الخدمة Running» لا تكفي: قد تقلع ثم تموت، أو تبقى في المهاجرات.
+function Wait-Api([int]$Seconds) {
+    $until = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $until) {
+        try { return Invoke-RestMethod -Uri "http://localhost:5080/api/system/status" -TimeoutSec 5 } catch { Start-Sleep -Seconds 2 }
+    }
+    return $null
+}
+function Stop-Dms {
+    if (Get-Service -Name "DmsApi" -ErrorAction SilentlyContinue) {
+        Stop-Service -Name "DmsApi" -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+    Get-Process -Name "Dms.Api" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+# الرجوع إلى الملفات السابقة. القاعدة لا تُمسّ: المهاجرات إضافةٌ بحتة والنسخة السابقة تعمل معها.
+function Restore-Previous([string]$Why) {
+    Write-Host "`n🔴 $Why — رجوعٌ تلقائيّ إلى النسخة السابقة..." -ForegroundColor Red
+    Stop-Dms
+    Copy-Item -Path "$rollbackDir\api\*" -Destination "C:\DMS\api" -Recurse -Force
+    Get-ChildItem -Path "C:\DMS\app" | Remove-Item -Force -Recurse -ErrorAction SilentlyContinue
+    Copy-Item -Path "$rollbackDir\app\*" -Destination "C:\DMS\app" -Recurse -Force
+    Start-Service -Name "DmsApi" -ErrorAction SilentlyContinue
+    if (Wait-Api 120) { Write-Host "✔ النسخة السابقة ($oldVersion) تعمل من جديد." -ForegroundColor Green }
+    else { Write-Host "🔴 النسخة السابقة لا تردّ بعد. ملفاتها في $rollbackDir ونسخة القاعدة: $bakFile" -ForegroundColor Red }
+    Get-EventLog -LogName Application -Newest 30 -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -match 'Dms|\.NET Runtime|Application Error' } | Select-Object -First 5 |
+        Select-Object TimeGenerated, Source, EntryType, Message | Format-List
+    Write-Host "أرسل ما ظهر أعلاه للمراجعة قبل إعادة المحاولة." -ForegroundColor Yellow
+    exit 1
+}
+
 # 3. أخذ نسخة احتياطية فورية للكود وقاعدة البيانات قبل التحديث
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $rollbackDir = "C:\DMS\releases\pre-update-$stamp"
-Write-Host "`n[3/7] أخذ نسخة احتياطية فورية (Snapshot + SQL Backup) في $rollbackDir..." -ForegroundColor Green
+Write-Host "`n[3/7] حفظ نسخة من الملفات الحالية في $rollbackDir..." -ForegroundColor Green
 
 New-Item -ItemType Directory -Force -Path "$rollbackDir\api", "$rollbackDir\app", "C:\DMS\data\backups" | Out-Null
 Copy-Item -Path "C:\DMS\api\*" -Destination "$rollbackDir\api" -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item -Path "C:\DMS\app\*" -Destination "$rollbackDir\app" -Recurse -Force -ErrorAction SilentlyContinue
 [System.IO.File]::WriteAllBytes("$rollbackDir\appsettings.Production.json.bak", $prodConfigBytes)
-Write-Host "  ✔ تم حفظ نسخة الكود والواجهة والأسرار في: $rollbackDir" -ForegroundColor Green
-
-# نسخ احتياطي لقاعدة البيانات عبر sqlcmd
-try {
-    $sqlSvc = Get-Service | Where-Object { $_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*' } | Select-Object -First 1
-    $dbSrv = if ($sqlSvc -and $sqlSvc.Name -ne 'MSSQLSERVER') { ".\" + $sqlSvc.Name.Split('$')[1] } else { "." }
-    $bakFile = "C:\DMS\data\backups\${DbName}_pre_update_${stamp}.bak"
-    $backupSql = "BACKUP DATABASE [$DbName] TO DISK = N'$bakFile' WITH INIT;"
-    sqlcmd -S $dbSrv -C -Q $backupSql -b | Out-Null
-    if (Test-Path $bakFile) {
-        Write-Host "  ✔ تم أخذ نسخة احتياطية لقاعدة البيانات ($DbName): $bakFile" -ForegroundColor Green
-    }
-} catch {
-    Write-Host "  ⚠️ تنبيه غير حرج: تعذر أخذ النسخة الاحتياطية لقاعدة البيانات تلقائياً ($($_.Exception.Message))." -ForegroundColor Yellow
+if (-not (Test-Path "$rollbackDir\api\Dms.Api.dll") -or -not (Test-Path "$rollbackDir\app\index.html")) {
+    Write-Host "🔴 نسخة الملفات الحالية لم تكتمل (قرصٌ ممتلئ؟) — لا تحديث بلا طريق رجوع. لم يتغيّر شيء." -ForegroundColor Red; exit 1
 }
+Write-Host "  ✔ تم حفظ نسخة الكود والواجهة والأسرار في: $rollbackDir" -ForegroundColor Green
 
 # الاحتفاظ بآخر 5 نسخ فقط في C:\DMS\releases لمنع امتلاء القرص
 Get-ChildItem -Path "C:\DMS\releases" -Directory -ErrorAction SilentlyContinue |
@@ -173,28 +211,44 @@ Get-ChildItem -Path "C:\DMS\releases" -Directory -ErrorAction SilentlyContinue |
     Select-Object -Skip 5 |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
-# 4. إيقاف خدمة DmsApi مؤقتاً لتحرير ملفات الـ DLL
-Write-Host "`n[4/7] إيقاف خدمة DmsApi مؤقتاً لتحرير الملفات..." -ForegroundColor Green
-if (Get-Service -Name "DmsApi" -ErrorAction SilentlyContinue) {
-    Stop-Service -Name "DmsApi" -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
+# 4. إيقاف الخدمة ثم نسخ القاعدة — بهذا الترتيب: ما يُكتب بين النسخة والإيقاف يضيع عند الرجوع.
+Write-Host "`n[4/7] إيقاف الخدمة وأخذ نسخة من قاعدة البيانات..." -ForegroundColor Green
+Stop-Dms
+$bakFile = "C:\DMS\data\backups\${DbName}_pre_update_${stamp}.bak"
+try {
+    $cn = New-Object System.Data.SqlClient.SqlConnection $sqlBuilder.ConnectionString
+    $cn.Open()
+    foreach ($q in "BACKUP DATABASE [$($DbName.Replace(']', ']]'))] TO DISK = @f WITH INIT, COPY_ONLY, CHECKSUM", "RESTORE VERIFYONLY FROM DISK = @f WITH CHECKSUM") {
+        $cm = $cn.CreateCommand(); $cm.CommandTimeout = 1800; $cm.CommandText = $q
+        [void]$cm.Parameters.AddWithValue('@f', $bakFile); [void]$cm.ExecuteNonQuery()
+    }
+    $cn.Close()
+    Write-Host "  ✔ نسخة القاعدة أُخذت وفُحصت: $bakFile" -ForegroundColor Green
+} catch {
+    # 🔴 كان «تنبيهاً غير حرج» ويكمل: مهاجراتٌ تُطبَّق على قاعدةٍ بلا نسخة.
+    Write-Host "🔴 تعذّر نسخ قاعدة البيانات: $($_.Exception.Message)" -ForegroundColor Red
+    Start-Service -Name "DmsApi" -ErrorAction SilentlyContinue
+    if (Wait-Api 120) { Write-Host "✔ توقّف آمن — لم يتغيّر شيء والنظام الحالي عاد يعمل." -ForegroundColor Yellow }
+    else { Write-Host "🔴 لم يتغيّر أيّ ملف، لكن الخدمة لا تردّ — شغّلها من services.msc" -ForegroundColor Red }
+    exit 1
 }
-Get-Process -Name "Dms.Api" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Write-Host "  ✔ تم إيقاف خدمة DmsApi وتحرير الملفات." -ForegroundColor Green
 
 # 5. تحديث واجهة الويب (C:\DMS\app) والـ API (C:\DMS\api)
 Write-Host "`n[5/7] فك حزم التحديث الجديد إلى C:\DMS\app و C:\DMS\api..." -ForegroundColor Green
 
+try {
 Write-Host "  - تنظيف ملفات الواجهة القديمة وفك dms-app.zip..." -ForegroundColor Gray
 if (Test-Path "C:\DMS\app\*") {
     Get-ChildItem -Path "C:\DMS\app" -Recurse | Remove-Item -Force -Recurse -ErrorAction SilentlyContinue
 }
-Expand-Archive -Path $appZip -DestinationPath "C:\DMS\app" -Force
+Expand-Archive -Path $appZip -DestinationPath "C:\DMS\app" -Force -ErrorAction Stop
 icacls "C:\DMS\app" /grant "IIS_IUSRS:(OI)(CI)(RX)" | Out-Null
 Write-Host "  ✔ تم تحديث واجهة الويب (C:\DMS\app) بنجاح." -ForegroundColor Green
 
 Write-Host "  - فك dms-api.zip فوق C:\DMS\api مع الحفاظ على الأسرار..." -ForegroundColor Gray
-Expand-Archive -Path $apiZip -DestinationPath "C:\DMS\api" -Force
+Expand-Archive -Path $apiZip -DestinationPath "C:\DMS\api" -Force -ErrorAction Stop
+
+} catch { Restore-Previous "فشل فكّ الحزمة: $($_.Exception.Message)" }
 
 # حارس الأمان: التأكد من بقاء appsettings.Production.json وعدم وجود appsettings.Development.json
 if (-not (Test-Path $prodConfigPath)) {
@@ -210,21 +264,10 @@ Write-Host "  ✔ تم تحديث الباك-إند (C:\DMS\api) وتأمين ap
 
 # 6. إعادة تشغيل خدمة DmsApi وتنشيط موقع IIS
 Write-Host "`n[6/7] إعادة تشغيل خدمة DmsApi وتنشيط IIS..." -ForegroundColor Green
-try {
-    Start-Service -Name "DmsApi" -ErrorAction Stop
-    Start-Sleep -Seconds 5
-} catch {
-    Write-Host "🔴 فشل تشغيل خدمة DmsApi بعد التحديث! جاري التراجع التلقائي (Auto-Rollback)..." -ForegroundColor Red
-    Stop-Service -Name "DmsApi" -Force -ErrorAction SilentlyContinue
-    Copy-Item -Path "$rollbackDir\api\*" -Destination "C:\DMS\api" -Recurse -Force
-    Copy-Item -Path "$rollbackDir\app\*" -Destination "C:\DMS\app" -Recurse -Force
-    Start-Service -Name "DmsApi" -ErrorAction SilentlyContinue
-    Write-Host "⚠️ تمت استعادة النسخة السابقة بنجاح من: $rollbackDir" -ForegroundColor Yellow
-    Get-EventLog -LogName Application -Newest 10 |
-        Where-Object { $_.Source -match 'Dms|\.NET Runtime|Application Error' } |
-        Select-Object TimeGenerated, Source, EntryType, Message | Format-List
-    exit 1
-}
+Start-Service -Name "DmsApi" -ErrorAction SilentlyContinue -ErrorVariable startError
+Write-Host "  - بانتظار ردّ الخادم (يطبّق تحديثات القاعدة أوّل مرّة — حتى 3 دقائق)..." -ForegroundColor Gray
+$localRes = Wait-Api 180
+if (-not $localRes) { Restore-Previous "الخادم الجديد لم يردّ $startError" }
 
 try {
     Import-Module WebAdministration -ErrorAction SilentlyContinue
@@ -242,12 +285,7 @@ foreach ($s in $svcs) {
 }
 
 $newVersion = Get-DmsVersion "C:\DMS\api\Dms.Api.dll"
-try {
-    $localRes = Invoke-RestMethod -Uri "http://localhost:5080/api/system/status" -TimeoutSec 10
-    Write-Host "  ✔ استجابة الـ API محلياً (5080): الإصدار المثبَّت = $newVersion · الصيانة = $($localRes.maintenance)" -ForegroundColor Green
-} catch {
-    Write-Host "  ⚠️ تعذر فحص الـ API محلياً: $($_.Exception.Message)" -ForegroundColor Yellow
-}
+Write-Host "  ✔ الخادم يردّ محلياً (5080): الإصدار المثبَّت = $newVersion · الصيانة = $($localRes.maintenance)" -ForegroundColor Green
 
 try {
     $domainRes = Invoke-RestMethod -Uri "https://$Domain/api/system/status" -TimeoutSec 10

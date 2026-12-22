@@ -31,6 +31,8 @@ if (-not (Test-Path "D:\DMS\backend") -or -not (Test-Path "D:\DMS\app")) {
 # 1. بناء الباك-إند
 Write-Host "`n[1/5] بناء الباك-إند (.NET Core API)..." -ForegroundColor Green
 Set-Location "D:\DMS\backend"
+# بقايا بناءٍ سابق كانت تدخل الحزمة الجديدة (ملفاتٌ حُذفت من المشروع منذ ذلك).
+if (Test-Path "$TempPublish\Dms.Api.dll") { Remove-Item -LiteralPath $TempPublish -Recurse -Force }
 dotnet publish Dms.Api -c Release -r win-x64 --self-contained false -o "$TempPublish"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "🔴 فشل بناء الباك-إند! توقف العمل." -ForegroundColor Red
@@ -95,6 +97,16 @@ if ($hasDevSettings) {
     Write-Host "  ✔ الحارس 3 سليم (False): لم يتسرب ملف التطوير." -ForegroundColor Green
 }
 
+# حارس 5: لا بيانات تشغيلٍ من حاسبة التطوير (حالة النظام · إعداد التشفير)
+if (Test-Path "$TempPublish\App_Data") { Remove-Item -LiteralPath "$TempPublish\App_Data" -Recurse -Force }
+Write-Host "  ✔ الحارس 5 سليم: لا بيانات تطويرٍ في الحزمة." -ForegroundColor Green
+
+# حارس 4: أداة فكّ النسخ (ADR-072) — بلاها تخرج نسخة الفلاش بلا ما يفتحها
+if (-not (Test-Path "$TempPublish\tools\DMS-Decrypt.exe")) {
+    Write-Host "🔴 الحارس 4 فشل: أداة DMS-Decrypt.exe ليست في الحزمة!" -ForegroundColor Red
+    exit 1
+} else { Write-Host "  ✔ الحارس 4 سليم: أداة فكّ النسخ داخل الحزمة." -ForegroundColor Green }
+
 # 4. ضغط الحزم
 Write-Host "`n[4/5] ضغط الحزم إلى مجلد النشر..." -ForegroundColor Green
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -119,17 +131,8 @@ Write-Host "  - ضغط الواجهة إلى $appZip..."
 Compress-Archive -Path "D:\DMS\app\build\web\*" -DestinationPath $appZip -Force
 
 # نسخ سكربتات التجربة والتحديث المساعدة إلى مجلد النشر
-if (Test-Path "D:\DMS\DMS-Toolkit\scripts\03-trial-preflight.ps1") {
-    Copy-Item "D:\DMS\DMS-Toolkit\scripts\03-trial-preflight.ps1" "$OutputDir\" -Force
-}
-if (Test-Path "D:\DMS\DMS-Toolkit\scripts\09-trial-update-release.ps1") {
-    Copy-Item "D:\DMS\DMS-Toolkit\scripts\09-trial-update-release.ps1" "$OutputDir\" -Force
-}
-if (Test-Path "D:\DMS\DMS-Toolkit\scripts\10-trial-cloudflared-update.ps1") {
-    Copy-Item "D:\DMS\DMS-Toolkit\scripts\10-trial-cloudflared-update.ps1" "$OutputDir\" -Force
-}
-if (Test-Path "D:\DMS\DMS-Toolkit\scripts\11-trial-secure-folders.ps1") {
-    Copy-Item "D:\DMS\DMS-Toolkit\scripts\11-trial-secure-folders.ps1" "$OutputDir\" -Force
+foreach ($n in '03-trial-preflight', '09-trial-update-release', '10-trial-cloudflared-update', '11-trial-secure-folders', '12-check-cloudflare-access') {
+    Copy-Item "$PSScriptRoot\$n.ps1" "$OutputDir\" -Force
 }
 
 # 5. التحقق من أحجام الملفات
@@ -150,5 +153,5 @@ if ($apiMb -lt 5.0 -or $appMb -lt 5.0) {
 
 Write-Host "`n==========================================================" -ForegroundColor Green
 Write-Host "  ✅ تم البناء والحزم بنجاح تام!" -ForegroundColor Green
-Write-Host "  انقل الآن محتويات $OutputDir (الملفين dms-api.zip و dms-app.zip) إلى الفلاشة." -ForegroundColor Green
+Write-Host "  انقل الآن محتويات $OutputDir (الحزمتين والسكربتات، عدا مجلد Old) إلى الفلاشة." -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
