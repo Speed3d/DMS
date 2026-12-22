@@ -89,6 +89,52 @@ function Get-DmsVersion([string]$dll) {
     return $v
 }
 
+# 🔴 إطار ‎.NET الذي تحتاجه النسخة الجديدة — **قبل لمس أيّ شيء** (ADR-066): بلا الإطار لا تقلع الخدمة بعد استبدال الملفات.
+#    الرقم يُقرأ من الحزمة نفسها (runtimeconfig) لا من هذا السكربت — فيصحّ مع أيّ ترقيةٍ قادمة.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipRead = [IO.Compression.ZipFile]::OpenRead($apiZip)
+try {
+    $rcEntry = $zipRead.Entries | Where-Object { $_.FullName -match '(^|[\\/])Dms\.Api\.runtimeconfig\.json$' } | Select-Object -First 1
+    if (-not $rcEntry) { Write-Host "🔴 الحزمة بلا Dms.Api.runtimeconfig.json — ليست حزمة نشرٍ سليمة. لم يتغيّر شيء." -ForegroundColor Red; exit 1 }
+    $rcReader = New-Object IO.StreamReader($rcEntry.Open())
+    $rc = ($rcReader.ReadToEnd() | ConvertFrom-Json).runtimeOptions
+    $rcReader.Dispose()
+} finally { $zipRead.Dispose() }
+$needFw = @(@($rc.frameworks) + @($rc.framework) | Where-Object { $_ })
+$needVer = [version]($needFw | Where-Object { $_.name -eq 'Microsoft.AspNetCore.App' } | Select-Object -First 1).version
+function Test-AspNetRuntime {
+    # الإطاران معاً (‎.NET وASP.NET Core): مثبّتُ «ASP.NET Core Runtime» وحده لا يحمل ‎.NET Runtime.
+    # وx64 وحده: Dms.Api.exe مبنيٌّ x64، وتثبيتُ 32-بت لا ينفعه.
+    foreach ($fw in 'Microsoft.NETCore.App', 'Microsoft.AspNetCore.App') {
+        $have = @(Get-ChildItem "C:\Program Files\dotnet\shared\$fw" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $v = $null; [version]::TryParse($_.Name, [ref]$v) -and $v.Major -eq $needVer.Major -and $v -ge $needVer })
+        if (-not $have.Count) { return $false }
+    }
+    return $true
+}
+if (-not (Test-AspNetRuntime)) {
+    Write-Host "  ⚠️ النسخة الجديدة تحتاج ‎.NET $($needVer.Major) (x64) وهو غير مثبَّت كاملاً على هذا الجهاز." -ForegroundColor Yellow
+    $rtExe = Get-ChildItem -Path $SourceDrive, $PSScriptRoot -Filter "dotnet-hosting-$($needVer.Major).*-win.exe" -File -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if ($rtExe) {
+        $sig = Get-AuthenticodeSignature $rtExe.FullName
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            Write-Host "🔴 $($rtExe.Name) ليس موقّعاً من Microsoft — لن يُشغَّل. لم يتغيّر شيء." -ForegroundColor Red; exit 1
+        }
+        Write-Host "  - تثبيت $($rtExe.Name) (موقّع من Microsoft)..." -ForegroundColor Gray
+        $rtProc = Start-Process $rtExe.FullName -ArgumentList '/install', '/quiet', '/norestart' -PassThru -Wait
+        Write-Host "  - انتهى المثبّت برمز $($rtProc.ExitCode) (‎0 أو 3010 = نجح)." -ForegroundColor Gray
+    }
+    if (-not (Test-AspNetRuntime)) {
+        Write-Host "🔴 توقف آمن — لم يتغيّر شيء والنظام الحالي يعمل كما هو." -ForegroundColor Red
+        Write-Host "   1) نزّل «ASP.NET Core Runtime $($needVer.Major)» ← Windows ← **Hosting Bundle** (الاسم يبدأ بـ dotnet-hosting):" -ForegroundColor Yellow
+        Write-Host "      https://dotnet.microsoft.com/download/dotnet/$($needVer.Major).0" -ForegroundColor Cyan
+        Write-Host "   2) ثبّته، أو ضعه بجوار dms-api.zip، ثم أعد تشغيل هذه المرحلة. (لا «x64 Installer» وحده: بلا ‎.NET Runtime.)" -ForegroundColor Yellow
+        exit 1
+    }
+}
+Write-Host "  ✔ إطار ASP.NET Core $($needVer.Major) موجود (المطلوب $needVer فأحدث)." -ForegroundColor Green
+
 # قراءة الإصدار الحالي قبل التحديث من الملف المثبَّت
 $oldVersion = Get-DmsVersion "C:\DMS\api\Dms.Api.dll"
 Write-Host "  ✔ التثبيت القائم سليم (الإصدار الحالي قبل التحديث: $oldVersion)." -ForegroundColor Green

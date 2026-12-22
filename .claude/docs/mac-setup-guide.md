@@ -5,6 +5,7 @@
 ## 1. مشكلة توافقية إصدار .NET SDK
 * **المشكلة:** المشروع كان محددًا بصرامة ليعمل على `.NET 9` (النسخة المثبتة في الويندوز)، ولكن جهاز الماك يحتوي على `.NET 10`. هذا أدى إلى ظهور خطأ `A compatible .NET SDK was not found`.
 * **الحل:** تم تعديل ملف `global.json` في المشروع والسماح بالترقية التلقائية للإصدارات الأحدث عن طريق تغيير `"rollForward": "latestFeature"` إلى `"rollForward": "latestMajor"`.
+* ✅ **2026-12-22 (ADR-066): زالت المشكلة** — المشروع نفسه على ‎.NET 10، فأُزيل `RollForward=LatestMajor` وعاد `global.json` إلى `latestFeature`. لا حاجة للأمر أدناه.
 * **ملاحظة تشغيلية:** عند تشغيل المشروع على الماك (الذي يحتوي على SDK 10) قد يطالب بتنزيل الـ Runtime الخاص بالإصدار 9. لتجاوز ذلك بدون تنزيلات إضافية، نستخدم أمر التشغيل التالي:
   `DOTNET_ROLL_FORWARD=LatestMajor dotnet run --project backend/Dms.Api`
 

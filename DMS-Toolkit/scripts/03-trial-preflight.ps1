@@ -37,7 +37,7 @@ Write-Host   "║   DMS — فحص ما قبل التنصيب (حاسبة الت
 Write-Host   "╚═══════════════════════════════════════════════════════╝"
 Write-Host "   الدومين: $Domain   ·   القاعدة: $DbName"
 
-# ── 1) ASP.NET Core Runtime 9 ────────────────────────────────────────────────
+# ── 1) ASP.NET Core Runtime 10 ────────────────────────────────────────────────
 # 🔴 «.NET Runtime» و«ASP.NET Core Runtime» حزمتان مختلفتان في الصفحة نفسها.
 #    الأولى وحدها تجعل Dms.Api.exe يخرج فوراً بـ«framework not found» بلا خدمة.
 #
@@ -48,7 +48,7 @@ Write-Host "   الدومين: $Domain   ·   القاعدة: $DbName"
 #
 #    والمسبار آمنٌ تماماً: `generate-secrets` بلا `--out` يطبع سطر الاستخدام ويخرج
 #    **بلا كتابة ملفٍّ واحد** (مُتحقَّقٌ من `SecretsGenerator.Run`).
-Head "1) ASP.NET Core Runtime 9"
+Head "1) ASP.NET Core Runtime 10"
 $exeProbe = Join-Path $ApiDir "Dms.Api.exe"
 
 if (Test-Path $exeProbe) {
@@ -58,10 +58,10 @@ if (Test-Path $exeProbe) {
     if ($probe -match 'generate-secrets --out') {
         Ok "الإطار سليم — Dms.Api.exe أقلع ونفّذ فعلاً (مسبارٌ حقيقيّ لا استنتاج)."
     } elseif ($probe -match 'AspNetCore\.App|must install|framework.*not found|to run this application') {
-        Bad "الإطار ناقص — Dms.Api.exe لا يجد Microsoft.AspNetCore.App 9."
-        Info "نزّل **ASP.NET Core Runtime 9.x.x** ← Windows **x64** Installer:"
-        Info "  https://dotnet.microsoft.com/download/dotnet/9.0"
-        Info "(لا «.NET Runtime» ولا «.NET Desktop Runtime» — والاسم يجب أن يبدأ بـ aspnetcore-runtime)"
+        Bad "الإطار ناقص — Dms.Api.exe لا يجد Microsoft.AspNetCore.App 10."
+        Info "نزّل **Hosting Bundle** من قسم «ASP.NET Core Runtime 10.x.x» ← Windows (فيه ‎.NET Runtime أيضاً):"
+        Info "  https://dotnet.microsoft.com/download/dotnet/10.0"
+        Info "(لا «.NET Runtime» وحده ولا «x64 Installer» وحده — والاسم يجب أن يبدأ بـ dotnet-hosting)"
         ($probe -split "`n" | Select-Object -First 4) | ForEach-Object { if ($_.Trim()) { Info $_.Trim() } }
     } else {
         Note "ناتج المسبار غير متوقَّع — اقرأه بنفسك:"
@@ -70,12 +70,12 @@ if (Test-Path $exeProbe) {
 } else {
     Note "Dms.Api.exe لم يصل بعد — فحصٌ غير مباشر (أضعفُ من المسبار)."
     $x64 = "C:\Program Files\dotnet\shared\Microsoft.AspNetCore.App"
-    $found = @(Get-ChildItem $x64 -Directory -EA SilentlyContinue | Where-Object Name -like '9.*')
+    $found = @(Get-ChildItem $x64 -Directory -EA SilentlyContinue | Where-Object Name -like '10.*')
     if ($found) {
         Ok "وُجدت x64: $($found.Name -join ', ')"
     } else {
-        Bad "لا ASP.NET Core Runtime 9 في التثبيت x64 ($x64)."
-        Info "نزّل: https://dotnet.microsoft.com/download/dotnet/9.0 ← ASP.NET Core Runtime 9 ← Windows x64"
+        Bad "لا ASP.NET Core Runtime 10 في التثبيت x64 ($x64)."
+        Info "نزّل: https://dotnet.microsoft.com/download/dotnet/10.0 ← ASP.NET Core Runtime 10 ← Windows ← Hosting Bundle"
     }
 }
 

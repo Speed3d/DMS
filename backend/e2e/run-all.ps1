@@ -7,7 +7,7 @@ param([string]$Dll='',[int]$Port=5091,[Parameter(Mandatory=$true)][ValidatePatte
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 Add-Type -Name P -Namespace W -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 $null=[W.P]::SetThreadExecutionState([Convert]::ToUInt32('80000001',16))
-$root=Split-Path $PSScriptRoot -Parent; if(-not $Dll){ $Dll="$root\Dms.Api\bin\Debug\net9.0\Dms.Api.dll" }; $e="$root\e2e"; $work="$root\Dms.Api\App_Data\$DbName"
+$root=Split-Path $PSScriptRoot -Parent; if(-not $Dll){ $Dll="$root\Dms.Api\bin\Debug\net10.0\Dms.Api.dll" }; $e="$root\e2e"; $work="$root\Dms.Api\App_Data\$DbName"
 New-Item -ItemType Directory -Force "$work\Backups","$work\storage" | Out-Null
 $env:ConnectionStrings__Default="Server=.;Database=$DbName;Integrated Security=true;MultipleActiveResultSets=true;TrustServerCertificate=True"
 $env:ASPNETCORE_URLS="http://localhost:$Port"; $env:ASPNETCORE_ENVIRONMENT='Development'

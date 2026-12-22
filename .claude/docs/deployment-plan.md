@@ -361,7 +361,7 @@ powershell -File backend\ops\update-dms.ps1 -SourceDir <مجلد dotnet publish>
 | 4 | تفعيل **BitLocker** على القرصين | يحمي الأسرار والوثائق لو سُرق الجهاز |
 | 5 | توصيل **كيبل شبكة** + **حجز IP ثابت** في الراوتر | لا واي-فاي للسيرفر |
 | 6 | تثبيت **SQL Server Express** + إنشاء `DmsDb` | مجاني |
-| 7 | تثبيت **.NET 9 Runtime** (ASP.NET Core Hosting Bundle) | لا يلزم SDK كامل |
+| 7 | تثبيت **.NET 10 Runtime** (ASP.NET Core Hosting Bundle) | لا يلزم SDK كامل |
 | 8 | نشر التطبيق + `dotnet ef database update` | |
 | 9 | توليد **أسرار إنتاج جديدة** (مفتاح JWT + زوج مفاتيح QR) | ⚠️ **لا تستخدم أسرار التطوير أبداً** |
 | 10 | تسجيل الـ API كخدمة ويندوز (أ-3) + تشغيل تلقائي | |

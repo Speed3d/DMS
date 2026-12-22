@@ -68,7 +68,7 @@ $STATE="$env:TEMP\dms-e2e-state.json"   # نفسُه في SystemControl__StateFi
 .\e2e\outgoing-tables-e2e.ps1 -AdminPwd $P -Base $B -Db $DB    # ADR-057: الجداول · أنواع الصادر · خيارات الطباعة · Word · ومعادلاتها (ADR-060)
 .\e2e\numbering-e2e.ps1      -AdminPwd $P -Base $B -Db $DB     # ADR-064: تراجع العداد · إعادة الرقم · ختم المحذوف · يدويّ متزامن — يُنشئ شركةً خاصّة («ي…»)
 .\e2e\security-e2e.ps1       -AdminPwd $P -Base $B -Db $DB     # ADR-065: الدخول والقفل · إعادة التعيين · محتوى الملفات · الترويسات
-.\e2e\lockdown-e2e.ps1       -AdminPwd $P -Base $B -Db $DB -StateFile $STATE -ApiDll (Resolve-Path Dms.Api\bin\Debug\net9.0\Dms.Api.dll)
+.\e2e\lockdown-e2e.ps1       -AdminPwd $P -Base $B -Db $DB -StateFile $STATE -ApiDll (Resolve-Path Dms.Api\bin\Debug\net10.0\Dms.Api.dll)
 .\e2e\drafts-e2e.ps1         -AdminPwd $P -Base $B -Db $DB     # يعدّ الصفوف من القاعدة (منع التكرار)
 .\e2e\password-change-e2e.ps1 -AdminPwd $P -Base $B -Db $DB    # G19: الكلمة المؤقتة يفرضها الخادم
 .\e2e\backup-upload-e2e.ps1 -AdminPwd $P -Base $B -BackupDir <مجلد نسخ الخادم>   # ADR-055 + ADR-059 (ملفاتٌ بلا سجلّ) — تدميريّ

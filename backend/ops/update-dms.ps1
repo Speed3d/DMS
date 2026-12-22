@@ -35,6 +35,15 @@ if (-not (Test-Path $SourceDir)) { Die "مجلد المصدر غير موجود:
 if (-not (Test-Path (Join-Path $SourceDir "Dms.Api.dll"))) { Die "مجلد المصدر لا يحوي Dms.Api.dll — هل نفّذت dotnet publish؟" }
 if (-not (Test-Path $AppDir)) { Die "مجلد التطبيق غير موجود: $AppDir" }
 
+# 🔴 إطار ‎.NET الذي تحتاجه النسخة الجديدة — قبل لمس أيّ شيء (ADR-066). الرقم من الحزمة نفسها.
+$rc = (Get-Content (Join-Path $SourceDir "Dms.Api.runtimeconfig.json") -Raw | ConvertFrom-Json).runtimeOptions
+$need = [version](@($rc.frameworks) + @($rc.framework) | Where-Object { $_ -and $_.name -eq 'Microsoft.AspNetCore.App' } | Select-Object -First 1).version
+foreach ($fw in 'Microsoft.NETCore.App', 'Microsoft.AspNetCore.App') {
+    $haveRt = @(Get-ChildItem "C:\Program Files\dotnet\shared\$fw" -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $v = $null; [version]::TryParse($_.Name, [ref]$v) -and $v.Major -eq $need.Major -and $v -ge $need })
+    if (-not $haveRt) { Die "ينقص $fw $($need.Major) (x64) — لم يتغيّر شيء. نزّل Hosting Bundle من https://dotnet.microsoft.com/download/dotnet/$($need.Major).0 ثم أعد المحاولة." }
+}
+
 $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if (-not $svc) { Die "الخدمة '$ServiceName' غير مسجّلة. راجع خطة النشر (المرحلة ب)." }
 Ok "المصدر والوجهة والخدمة جاهزة"

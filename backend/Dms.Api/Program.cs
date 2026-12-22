@@ -118,11 +118,11 @@ builder.Services.AddAuthorization();
 //    (متحقّقٌ واحد يحجب العالم)، و**سجلّ التدقيق يدوّن عنواناً بلا معنى** في كل سطر فحصٍ وتنزيل.
 // ⚠️ **ولا يُوثَق إلا بالعنوان المحليّ**: `cloudflared` يعمل على الجهاز نفسه، فحصرُ الثقة
 //    باللوبباك يمنع أيّ طرفٍ آخر من انتحال عنوانٍ بترويسة `X-Forwarded-For` ملفَّقة.
-//    (`KnownNetworks/KnownProxies` تُفرَّغ أولاً لأن الافتراضيّ يثق باللوبباك ضمناً وقد يتوسّع.)
+//    (`KnownIPNetworks/KnownProxies` تُفرَّغ أولاً لأن الافتراضيّ يثق باللوبباك ضمناً وقد يتوسّع.)
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.KnownNetworks.Clear();
+    o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
     o.KnownProxies.Add(IPAddress.Loopback);
     o.KnownProxies.Add(IPAddress.IPv6Loopback);

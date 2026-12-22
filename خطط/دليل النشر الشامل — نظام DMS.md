@@ -38,7 +38,7 @@
 > ([§أ-2ب](#أ-2ب--ودومينٌ-اشتريتَه-من-غير-cloudflare--خطوةٌ-إضافية-لا-تُتخطّى)) — وهي أطولُ
 > خطوةٍ زمناً فتُبدأ أولاً. · **ودومين تجربةٍ يخالف دومين الإنتاج** صار حالةً موصوفةً بكلفتها
 > ([§أ-3](#-وإن-كان-دومين-التجربة-غير-دومين-الإنتاج-حالة-nociraqcom)). ·
-> **و«.NET Runtime» ليست «ASP.NET Core Runtime»** ([§د-2](#د-2-net-9-runtime)). ·
+> **و«.NET Runtime» ليست «ASP.NET Core Runtime»** ([§د-2](#د-2-net-10-runtime)). ·
 > **واسمُ مثيل SQL يُقرأ لا يُفترض** ([§د-1](#د-1-sql-server-express)) — يمسّ **ثلاثة أوامر**. ·
 > **والنقل بفلاشة** لمن لا شبكة بينهما ([§هـ-3](#هـ-3-النقل-إلى-السيرفر)).
 >
@@ -242,7 +242,7 @@ C:\DMS\
 |---|---|---|
 | **حاسبة التجربة** | أيّ لابتوب أو PC عليه ويندوز 10/11 | ✅ **لديك** — لا يُشترى شيء لها |
 
-> 🧪 **يكفيها:** .NET 9 Runtime · SQL Server Express (أو أيّ مثيلٍ عندك) · IIS أو أيّ خادم
+> 🧪 **يكفيها:** .NET 10 Runtime · SQL Server Express (أو أيّ مثيلٍ عندك) · IIS أو أيّ خادم
 > ملفاتٍ ثابتة · و`cloudflared`. **وكلُّها مجانية.**
 >
 > 🔴 **وما تحتاجه التجربة من المشتريات هو الدومين وحده** — فهو يُشترى **قبلها**، لأن
@@ -540,10 +540,10 @@ Get-Service 'MSSQL$SQLEXPRESS'
 > 🔑 **وأثرُ الخطأ يظهر متأخّراً ومُضلِّلاً:** خطأٌ في `depend=` **يمرّ صامتاً اليوم**
 > ولا يظهر إلا يوم إعادة تشغيلٍ للجهاز — حين يُقلع الـAPI قبل القاعدة فيتعطّل.
 
-### د-2) .NET 9 Runtime
+### د-2) .NET 10 Runtime
 
-1. `https://dotnet.microsoft.com/download/dotnet/9.0`
-2. اختر **ASP.NET Core Runtime 9.x.x** ← **Windows x64 Installer** (`Hosting Bundle` يصلح كذلك).
+1. `https://dotnet.microsoft.com/download/dotnet/10.0`
+2. من قسم **ASP.NET Core Runtime 10.x.x** اختر **Windows ← Hosting Bundle** (`dotnet-hosting-10.x.x-win.exe`).
 3. ثبّته.
 
 > ### 🔴 «.NET Runtime» و«ASP.NET Core Runtime» **حزمتان مختلفتان في الصفحة نفسها**
@@ -553,8 +553,8 @@ Get-Service 'MSSQL$SQLEXPRESS'
 > | الحزمة | تكفي؟ |
 > |---|---|
 > | **.NET Runtime** (الأساسية) | ❌ **لا** — تشغّل برامج وحدة التحكّم فقط |
-> | **ASP.NET Core Runtime** | ✅ **نعم** — وهي التي تحمل `Microsoft.AspNetCore.App` |
-> | **Hosting Bundle** | ✅ نعم (وتضيف وحدة IIS — لا تضرّ) |
+> | **ASP.NET Core Runtime** (x64 Installer) | ❌ **وحدها لا** — تحمل `Microsoft.AspNetCore.App` **بلا .NET Runtime** (صُحّح 2026-12-22 — ADR-066) |
+> | **Hosting Bundle** | ✅ **نعم — وهي المطلوبة**: الاثنتان معاً (وتضيف وحدة IIS — لا تضرّ) |
 >
 > **والعَرَض إن أخطأت:** `Dms.Api.exe` يخرج فوراً بـ
 > `You must install .NET to run this application ... framework 'Microsoft.AspNetCore.App'
@@ -564,8 +564,8 @@ Get-Service 'MSSQL$SQLEXPRESS'
 ```powershell
 dotnet --list-runtimes
 ```
-🔴 **يجب أن ترى سطراً يبدأ بـ`Microsoft.AspNetCore.App 9.`** — ووجودُ
-`Microsoft.NETCore.App 9.` وحده **لا يكفي**، وهو بالضبط ما يحدث إن ثُبّتت الحزمة الخطأ.
+🔴 **يجب أن ترى السطرين معاً: `Microsoft.AspNetCore.App 10.` و`Microsoft.NETCore.App 10.`** — ووجودُ
+أحدهما وحده **لا يكفي**، وهو بالضبط ما يحدث إن ثُبّتت الحزمة الخطأ.
 
 > ⚠️ **ولا تستعمل `dotnet --version`** — فهو يسأل عن الـSDK وهو غير مثبَّت (ولا يلزم).
 
