@@ -904,7 +904,9 @@ public sealed record SystemStatusResponse(
     LockdownDto Lockdown, AnnouncementDto? Announcement,
     // 🔐 **إصدار الخادم للمصادَق وحده (ADR-054)** — النقطة مفتوحةٌ للعالم عبر الدومين، وكشفُ
     //    الإصدار للمجهول يدلّ المهاجم على ما يبحث عنه. وبه تنبّه الواجهةُ السوبرَ أدمن إلى تحديثٍ ناقص.
-    string? Version = null);
+    string? Version = null,
+    // قفل الشاشة عند الخمول (ADR-069) — للمصادَق وحده؛ 0 = متوقّف.
+    int? IdleLockMinutes = null);
 
 /// <summary>«حول النظام» — ما يعمل على الخادم الآن (ADR-054). للمصادَق وحده.</summary>
 /// <param name="Version">الإصدار <c>0.9.0</c> — من `VERSION` عبر ملف التجميع.</param>
@@ -917,10 +919,13 @@ public sealed record SystemAboutResponse(
 /// <summary>لوحة التحكّم للسوبر أدمن: الحالتان والنصوص المحفوظة.</summary>
 public sealed record SystemControlResponse(
     LockdownDto Lockdown, AnnouncementDto Announcement,
-    IReadOnlyList<string> SavedLockdownTexts, IReadOnlyList<string> SavedAnnouncementTexts);
+    IReadOnlyList<string> SavedLockdownTexts, IReadOnlyList<string> SavedAnnouncementTexts,
+    int IdleLockMinutes);
 
 public sealed record SetLockdownRequest(bool Active, string? Message);
 public sealed record SetAnnouncementRequest(bool Visible, string? Text, AnnouncementKind Kind);
+public sealed record SetIdleLockRequest(int Minutes);
+public sealed record UnlockRequest(string Password);
 public sealed record SavedTextRequest(SavedTextKind Kind, string Text);
 
 /// <summary>

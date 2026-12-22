@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/idle_lock.dart';
 import '../core/session.dart';
 import '../core/system_status.dart';
 import '../core/theme.dart';
 import '../models.dart';
+import 'idle_lock_layer.dart';
 
 /// يلفّ التطبيق كلَّه (من `MaterialApp.builder`): الشريطان أعلى كل الشاشات، وطبقةُ الصيانة
 /// فوقها (ADR-050).
@@ -26,7 +28,13 @@ class SystemShell extends ConsumerWidget {
     final isSuper = session.auth?.isSuperAdmin ?? false;
     final blocked = blocksUser(view, loggedIn: loggedIn, isSuperAdmin: isSuper);
 
-    return Column(
+    // 🔒 قفل الخمول (ADR-069) — طبقةٌ فوق الشاشة لا بدلها، كطبقة الصيانة.
+    final idle = ref.watch(idleLockProvider);
+    final covered = idle.covers(session.auth?.userId);
+    final hidden = blocked || covered;
+
+    return IdleActivityListener(
+        child: Column(
       children: [
         if (!blocked && loggedIn && isSuper && view.phase == SystemPhase.lockdown)
           LockdownReminderBar(lockdown: view.lockdown),
@@ -38,16 +46,30 @@ class SystemShell extends ConsumerWidget {
               // ⚠️ `ExcludeFocus` + `AbsorbPointer` لا إزالة: تُحجب الشاشة ولا تُهدم.
               Positioned.fill(
                 child: ExcludeFocus(
-                  excluding: blocked,
-                  child: AbsorbPointer(absorbing: blocked, child: child),
+                  excluding: hidden,
+                  child: AbsorbPointer(
+                    absorbing: hidden,
+                    // نصُّ الشاشة المقفلة لا يبقى في شجرة القارئ الصوتي.
+                    child: ExcludeSemantics(excluding: covered, child: child),
+                  ),
                 ),
               ),
+              // ⚠️ تحت طبقة الصيانة لا بدلها: تلك شفّافةٌ قليلاً فتُظهر ما خلفها.
+              if (covered)
+                Positioned.fill(
+                    child: ExcludeFocus(
+                        excluding: blocked,
+                        child: AbsorbPointer(absorbing: blocked, child: const IdleLockScreen()))),
               if (blocked) Positioned.fill(child: MaintenanceOverlay(view: view)),
+              if (!hidden && idle.secondsLeft != null)
+                Positioned(
+                    left: 16, right: 16, bottom: 24,
+                    child: IgnorePointer(child: IdleWarning(seconds: idle.secondsLeft!))),
             ],
           ),
         ),
       ],
-    );
+    ));
   }
 }
 

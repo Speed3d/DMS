@@ -42,7 +42,11 @@ class SystemView {
     this.announcement = AnnouncementInfo.hidden,
     this.restoreReason,
     this.serverVersion,
+    this.idleLockMinutes,
   });
+
+  /// مدّة قفل الشاشة العامّة من آخر استطلاع (ADR-069) — `null` قبل الدخول.
+  final int? idleLockMinutes;
 
   /// إصدار الخادم من آخر استطلاع — `null` قبل الدخول (ADR-054).
   final String? serverVersion;
@@ -52,7 +56,8 @@ class SystemView {
       lockdown: lockdown,
       announcement: announcement,
       restoreReason: restoreReason,
-      serverVersion: serverVersion);
+      serverVersion: serverVersion,
+      idleLockMinutes: idleLockMinutes);
 }
 
 /// الطور من ردّ الخادم — **دالّةٌ نقيّة** تُختبر وحدها.
@@ -155,6 +160,7 @@ class SystemStatusNotifier extends Notifier<SystemView> {
         announcement: s.announcement,
         restoreReason: s.reason,
         serverVersion: s.serverVersion,
+        idleLockMinutes: s.idleLockMinutes ?? state.idleLockMinutes,
       );
     } catch (_) {
       if (++_failures >= failuresBeforeUnreachable) {

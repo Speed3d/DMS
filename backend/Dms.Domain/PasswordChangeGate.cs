@@ -36,6 +36,7 @@ public static class PasswordChangeGate
     [
         "/api/auth/change-password",
         "/api/auth/logout",
+        "/api/auth/unlock", // وإلا أُقفلت الشاشة على صاحب الكلمة المؤقتة بلا فتح (ADR-069)
         "/api/auth/me",
         "/api/auth/refresh",
         "/api/auth/login",

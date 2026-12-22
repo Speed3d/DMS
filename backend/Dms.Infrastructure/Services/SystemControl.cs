@@ -56,6 +56,12 @@ public interface ISystemControl
     /// <summary>يحذف نصّاً محفوظاً. يعيد <c>false</c> إن لم يوجد.</summary>
     bool RemoveSavedText(SavedTextKind kind, string text);
 
+    /// <summary>دقائق الخمول قبل قفل الشاشة — <c>0</c> متوقّف (ADR-069).</summary>
+    int IdleLockMinutes { get; }
+
+    /// <summary>يضبط مدّة القفل العامّة من <see cref="IdleLock.Options"/> أو يوقفه.</summary>
+    int SetIdleLock(int minutes);
+
     /// <summary>
     /// يعيد قراءة الملفّ **إن تغيّر من خارج هذه العملية** — يُنادى دورياً من المراقب.
     /// </summary>
@@ -89,6 +95,15 @@ public sealed class SystemControl : ISystemControl
 
     public LockdownState Lockdown { get { lock (_gate) return _doc.Lockdown; } }
     public AnnouncementState Announcement { get { lock (_gate) return _doc.Announcement; } }
+
+    public int IdleLockMinutes { get { lock (_gate) return IdleLock.Resolve(_doc.IdleLockMinutes); } }
+
+    public int SetIdleLock(int minutes)
+    {
+        IdleLock.Require(minutes);
+        lock (_gate) Save(_doc with { IdleLockMinutes = minutes });
+        return minutes;
+    }
 
     public IReadOnlyList<string> SavedTexts(SavedTextKind kind)
     {
@@ -219,7 +234,8 @@ public sealed class SystemControl : ISystemControl
         LockdownState Lockdown,
         AnnouncementState Announcement,
         List<string> SavedLockdownTexts,
-        List<string> SavedAnnouncementTexts)
+        List<string> SavedAnnouncementTexts,
+        int? IdleLockMinutes = null)
     {
         public static readonly Document Empty = new(LockdownState.Off, AnnouncementState.Hidden, [], []);
 
@@ -228,6 +244,7 @@ public sealed class SystemControl : ISystemControl
             Lockdown ?? LockdownState.Off,
             Announcement ?? AnnouncementState.Hidden,
             SavedLockdownTexts ?? [],
-            SavedAnnouncementTexts ?? []);
+            SavedAnnouncementTexts ?? [],
+            IdleLockMinutes);
     }
 }

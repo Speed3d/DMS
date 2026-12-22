@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../core/api_client.dart';
+import '../core/idle_lock.dart';
 import '../core/session.dart';
 import '../core/system_status.dart';
 import '../core/theme.dart';
@@ -180,6 +181,8 @@ class _SystemControlTabState extends ConsumerState<SystemControlTab> {
         const SizedBox(height: 16),
         _announcementCard(info),
         const SizedBox(height: 16),
+        _idleLockCard(info),
+        const SizedBox(height: 16),
         _dangerZoneCard(),
       ],
     );
@@ -352,6 +355,34 @@ class _SystemControlTabState extends ConsumerState<SystemControlTab> {
 
   /// بطاقة «منطقة خطر» لتصفير قاعدة البيانات بالكامل — للسوبر أدمن حصراً.
   /// Hint: تفتح شاشة التأكيد المستقلّة (ResetDatabaseConfirmPage) التي تطلب كلمة مرور السوبر أدمن + كتابة كلمة «تصفير».
+  Widget _idleLockCard(SystemControlInfo info) => CustomCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(Icons.lock_clock_rounded, 'قفل الشاشة عند الخمول',
+                'من يترك حاسبته تُقفل شاشته ولا تُفتح إلا بكلمة مروره، وعمله باقٍ تحتها. لكل المستخدمين — '
+                    'ويستطيع كلٌّ منهم اختيار مدّةٍ أقصر لنفسه. ويبقى قفل ويندوز ضرورياً.'),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              key: Key('idle-policy-${info.idleLockMinutes}'),
+              initialValue: info.idleLockMinutes,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'تُقفل بعد', border: OutlineInputBorder()),
+              items: [
+                for (final m in kIdleLockOptions) DropdownMenuItem(value: m, child: Text(idleMinutesLabel(m))),
+                const DropdownMenuItem(value: 0, child: Text('متوقّف — لا تُقفل')),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (v) => v == null || v == info.idleLockMinutes
+                      ? null
+                      : _run(() => _api.setIdleLock(v),
+                          v == 0 ? 'أُوقف قفل الشاشة العامّ.' : 'تُقفل الشاشات بعد ${idleMinutesLabel(v)} بلا نشاط.'),
+            ),
+          ],
+        ),
+      );
+
   Widget _dangerZoneCard() {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;

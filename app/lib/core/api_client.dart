@@ -141,6 +141,9 @@ class ApiClient {
   Future<AuthResult> changePassword(String current, String next) async => AuthResult.fromJson(
       await _post('/auth/change-password', {'currentPassword': current, 'newPassword': next}));
 
+  /// يفتح شاشةً أقفلها الخمول (ADR-069) — والخطأ يُحسب ضمن محاولات القفل الخمس.
+  Future<void> unlockScreen(String password) => _post('/auth/unlock', {'password': password});
+
   // ---------- القوائم المرجعية ----------
   /// الشركات — **النشِطة وحدها افتراضاً** (ADR-047).
   ///
@@ -858,6 +861,10 @@ class ApiClient {
           {required bool visible, String? text, required AnnouncementKind kind}) async =>
       SystemControlInfo.fromJson(await _put('/system/announcement',
           {'visible': visible, 'text': text, 'kind': announcementKindWire(kind)}) as Map<String, dynamic>);
+
+  /// مدّة قفل الشاشة العامّة بالدقائق — `0` يوقفه (ADR-069).
+  Future<SystemControlInfo> setIdleLock(int minutes) async => SystemControlInfo.fromJson(
+      await _put('/system/idle-lock', {'minutes': minutes}) as Map<String, dynamic>);
 
   /// [lockdown] يختار القائمة: نصوص الإيقاف أو نصوص الشريط (منفصلتان).
   Future<SystemControlInfo> addSavedText({required bool lockdown, required String text}) async =>

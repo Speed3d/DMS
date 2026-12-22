@@ -9,6 +9,8 @@ import 'package:dms_app/models.dart';
 import 'package:dms_app/screens/profile_screen.dart';
 import 'package:dms_app/screens/settings_screen.dart';
 
+import 'support/quiet_status.dart';
+
 /// حرّاس البروفايل الشخصي (ADR-033).
 ///
 /// 🔴 **ما تحرسه هذه الاختبارات ليس «هل تُبنى الشاشة» بل ثلاث قواعد يكلّف خرقُها مالاً:**
@@ -146,6 +148,7 @@ void main() {
         {double width = 1200}) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          quietSystemStatus,
           sessionProvider.overrideWith(() => _FixedSession(_session())),
           apiClientProvider.overrideWithValue(api),
         ],
@@ -252,6 +255,7 @@ void main() {
     testWidgets('🔐 شاشة تصفير القاعدة تتطلّب كلمة مرور السوبر أدمن + كلمة «تصفير» معاً', (tester) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          quietSystemStatus,
           sessionProvider.overrideWith(() => _FixedSession(_session())),
           apiClientProvider.overrideWithValue(_SuperAdminApi()),
         ],
@@ -302,6 +306,7 @@ void main() {
       testWidgets('ترويسة البروفايل لا تفيض عند $width', (tester) async {
         await tester.pumpWidget(ProviderScope(
           overrides: [
+            quietSystemStatus,
             sessionProvider.overrideWith(() => _FixedSession(_session())),
             apiClientProvider.overrideWithValue(_LinkedApi()),
           ],
@@ -323,6 +328,7 @@ void main() {
         // بطاقة التنبيه تُضاف إلى الصفّ — وهي أطولُ عنصرٍ فيه، فالفيض يبدأ منها.
         await tester.pumpWidget(ProviderScope(
           overrides: [
+            quietSystemStatus,
             sessionProvider.overrideWith(() => _FixedSession(_session())),
             apiClientProvider.overrideWithValue(_UnlinkedApi()),
           ],

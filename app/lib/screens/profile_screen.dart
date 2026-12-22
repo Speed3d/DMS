@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../models.dart';
 import '../widgets/attachment_viewer.dart';
 import '../widgets/custom_card.dart';
+import '../widgets/idle_lock_layer.dart';
 import 'change_password_screen.dart';
 import 'settings_screen.dart';
 
@@ -355,6 +356,13 @@ class _IdentityTab extends StatelessWidget {
                   _Field('العنوان', profile.address),
                 ],
               ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const CustomCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [_SectionTitle('قفل الشاشة عند الخمول'), IdlePersonalPicker()],
             ),
           ),
           const SizedBox(height: 14),

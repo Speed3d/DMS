@@ -70,12 +70,16 @@ class SystemStatusInfo {
   /// إصدار الخادم (`0.9.0`) — **للمصادَق وحده** (ADR-054)، و`null` لغيره.
   final String? serverVersion;
 
+  /// مدّة قفل الشاشة العامّة بالدقائق (ADR-069) — `0` متوقّف، و`null` لغير المصادَق.
+  final int? idleLockMinutes;
+
   const SystemStatusInfo({
     required this.maintenance,
     this.reason,
     this.lockdown = LockdownInfo.off,
     this.announcement = AnnouncementInfo.hidden,
     this.serverVersion,
+    this.idleLockMinutes,
   });
 
   factory SystemStatusInfo.fromJson(Map<String, dynamic> j) => SystemStatusInfo(
@@ -84,6 +88,7 @@ class SystemStatusInfo {
         lockdown: LockdownInfo.fromJson(j['lockdown'] as Map<String, dynamic>?),
         announcement: AnnouncementInfo.fromJson(j['announcement'] as Map<String, dynamic>?),
         serverVersion: (j['version'] as String?)?.trim(),
+        idleLockMinutes: j['idleLockMinutes'] as int?,
       );
 }
 
@@ -127,11 +132,15 @@ class SystemControlInfo {
   final List<String> savedLockdownTexts;
   final List<String> savedAnnouncementTexts;
 
+  /// مدّة قفل الشاشة العامّة — `0` متوقّف (ADR-069).
+  final int idleLockMinutes;
+
   const SystemControlInfo({
     required this.lockdown,
     required this.announcement,
     this.savedLockdownTexts = const [],
     this.savedAnnouncementTexts = const [],
+    this.idleLockMinutes = 15,
   });
 
   factory SystemControlInfo.fromJson(Map<String, dynamic> j) => SystemControlInfo(
@@ -139,5 +148,6 @@ class SystemControlInfo {
         announcement: AnnouncementInfo.fromJson(j['announcement'] as Map<String, dynamic>?),
         savedLockdownTexts: [for (final t in (j['savedLockdownTexts'] as List? ?? const [])) t.toString()],
         savedAnnouncementTexts: [for (final t in (j['savedAnnouncementTexts'] as List? ?? const [])) t.toString()],
+        idleLockMinutes: j['idleLockMinutes'] as int? ?? 15,
       );
 }

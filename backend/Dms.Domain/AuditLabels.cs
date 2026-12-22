@@ -75,6 +75,7 @@ public static class AuditLabels
         ["AnnouncementShown"] = "إظهار شريط إعلان",
         ["AnnouncementHidden"] = "إخفاء شريط الإعلان",
         ["AnnouncementChanged"] = "تعديل شريط الإعلان",
+        ["IdleLockChanged"] = "تغيير مدّة قفل الشاشة",
         ["SystemReset"] = "تصفير قاعدة البيانات بالكامل",
 
         // ── إصدار البرنامج (ADR-054) ──

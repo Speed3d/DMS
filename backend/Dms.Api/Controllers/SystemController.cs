@@ -42,7 +42,8 @@ public class SystemController(
             maintenance.IsActive, maintenance.Reason, maintenance.SinceUtc,
             ToDto(system.Lockdown, withActor: isSuper),
             current.IsAuthenticated && a.Visible ? ToDto(a) : null,
-            current.IsAuthenticated ? BuildInfo.Current.Display : null);
+            current.IsAuthenticated ? BuildInfo.Current.Display : null,
+            current.IsAuthenticated ? system.IdleLockMinutes : null);
     }
 
     /// <summary>
@@ -115,6 +116,22 @@ public class SystemController(
         return ControlView();
     }
 
+    /// <summary>مدّة الخمول قبل قفل الشاشة لكل المستخدمين — <c>0</c> يوقفه (ADR-069).</summary>
+    [HttpPut("idle-lock")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<SystemControlResponse> SetIdleLock(SetIdleLockRequest req, CancellationToken ct)
+    {
+        var before = system.IdleLockMinutes;
+        var after = system.SetIdleLock(req.Minutes);
+        if (before != after)
+        {
+            audit.Add("IdleLockChanged", SystemControlWatcher.SystemAuditEntity, null,
+                $"من {IdleLock.Label(before)} إلى {IdleLock.Label(after)}");
+            await db.SaveChangesAsync(ct);
+        }
+        return ControlView();
+    }
+
     /// <summary>يحفظ نصّاً لاستعماله لاحقاً (نصوص الإيقاف منفصلةٌ عن نصوص الشريط).</summary>
     [HttpPost("saved-texts")]
     [Authorize(Roles = "SuperAdmin")]
@@ -136,7 +153,8 @@ public class SystemController(
 
     private SystemControlResponse ControlView() => new(
         ToDto(system.Lockdown, withActor: true), ToDto(system.Announcement),
-        system.SavedTexts(SavedTextKind.Lockdown), system.SavedTexts(SavedTextKind.Announcement));
+        system.SavedTexts(SavedTextKind.Lockdown), system.SavedTexts(SavedTextKind.Announcement),
+        system.IdleLockMinutes);
 
     private static LockdownDto ToDto(LockdownState l, bool withActor)
         => new(l.Active, l.Message, l.SinceUtc, withActor ? l.ByName : null);

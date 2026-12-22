@@ -55,6 +55,20 @@ public sealed class AuthController(IAuthService auth, ICurrentUser current) : Co
         return Map(result);
     }
 
+    /// <summary>يفتح شاشةً أقفلها الخمول (ADR-069) — كلمةُ صاحب الجلسة نفسه.</summary>
+    /// <remarks>
+    /// 🔐 الخطأ <b>يُحسب ضمن المحاولات الخمس</b> كخطأ الدخول، وعند الحدّ تُنهى جلساته — وإلا صار القفلُ بابَ تخمين.
+    /// ⚠️ والخطأ 400 لا 401: 401 تعني للعميل «انتهى الرمز» فيجدّده ويعيد المحاولة، فتُحسب مرّتين.
+    /// </remarks>
+    [Authorize]
+    [HttpPost("unlock")]
+    public async Task<IActionResult> Unlock(UnlockRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(req.Password)) throw new ValidationException("اكتب كلمة المرور.");
+        await auth.ConfirmPasswordAsync(current.UserId!.Value, req.Password, "كلمة المرور غير صحيحة.", ct);
+        return NoContent();
+    }
+
     private static AuthResponse Map(AuthResult r) => new(
         r.AccessToken, r.AccessExpires, r.RefreshToken, r.UserId, r.FullName,
         r.Username, r.Role, r.CompanyIds, r.MustChangePassword, r.Companies);

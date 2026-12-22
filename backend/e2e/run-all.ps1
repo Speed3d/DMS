@@ -23,7 +23,7 @@ $x=@(
  @('gaps',"-AdminPwd $P -Base $B -Db '$D'"),@('version',"-AdminPwd $P -Base $B -Db '$D'"),@('outgoing-log',"-AdminPwd $P -Base $B -Db '$D'"),@('outgoing-tables',"-AdminPwd $P -Base $B -Db '$D'"),
  @('numbering',"-AdminPwd $P -Base $B -Db '$D'"),@('search',"-AdminPwd $P -Base $B -Db '$D'"),@('recycle-bin',"-AdminPwd $P -Base $B -Db '$D'"),@('security',"-AdminPwd $P -Base $B -Db '$D'"),
  @('lockdown',"-AdminPwd $P -Base $B -Db '$D' -StateFile '$work\state.json' -ApiDll '$Dll'"),@('drafts',"-AdminPwd $P -Base $B -Db '$D'"),
- @('password-change',"-AdminPwd $P -Base $B -Db '$D'"),@('backup-upload',"-AdminPwd $P -Base $B -BackupDir '$work\Backups'"),@('backup-restore',"-AdminPwd $P -BaseUrl $B"))
+ @('password-change',"-AdminPwd $P -Base $B -Db '$D'"),@('idle-lock',"-AdminPwd $P -Base $B -Db '$D'"),@('backup-upload',"-AdminPwd $P -Base $B -BackupDir '$work\Backups'"),@('backup-restore',"-AdminPwd $P -BaseUrl $B"))
 if($Only){ $k=$Only.Split(','); $x=@($x | ? { $k -contains $_[0] }) }
 foreach($i in $x){ $sw=[Diagnostics.Stopwatch]::StartNew(); $log="$work\$($i[0]).log"
   powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; & '$e\$($i[0])-e2e.ps1' $($i[1]); exit `$LASTEXITCODE" *> $log; $c=$LASTEXITCODE

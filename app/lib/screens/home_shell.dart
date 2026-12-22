@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/idle_lock.dart';
 import '../core/company_providers.dart';
 import '../core/form_drafts.dart';
 import '../core/session.dart';
@@ -273,6 +274,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         const PopupMenuItem(value: 'profile', child: Text('الملف الشخصي')),
         const PopupMenuItem(value: 'password', child: Text('تغيير كلمة المرور')),
         if (auth.isSuperAdmin || auth.companyIds.length > 1) const PopupMenuItem(value: 'switch', child: Text('تبديل الشركة')),
+        const PopupMenuItem(value: 'lock', child: Text('قفل الشاشة')),
         const PopupMenuItem(value: 'logout', child: Text('تسجيل الخروج', style: TextStyle(color: Colors.red))),
       ],
     ).then((v) {
@@ -285,6 +287,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordScreen()));
       } else if (v == 'switch') {
         _switchCompany();
+      } else if (v == 'lock') {
+        ref.read(idleLockProvider.notifier).lockNow();
       } else if (v == 'logout') {
         ref.read(sessionProvider.notifier).logout();
       }
