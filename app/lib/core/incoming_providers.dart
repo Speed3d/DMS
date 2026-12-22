@@ -12,6 +12,8 @@ class StringNullableNotifier extends Notifier<String?> {
   @override String? build() => null;
   @override set state(String? value) => super.state = value;
 }
+/// «البحث في» — `null` = الكل (ADR-067).
+final incomingSearchInProvider = NotifierProvider<StringNullableNotifier, String?>(StringNullableNotifier.new);
 final incomingStatusFilterProvider = NotifierProvider<StringNullableNotifier, String?>(StringNullableNotifier.new);
 
 class IntNullableNotifier extends Notifier<int?> {
@@ -54,6 +56,7 @@ final incomingListProvider = FutureProvider.autoDispose<List<IncomingListItem>>(
   
   final api = ref.watch(apiClientProvider);
   final search = ref.watch(incomingSearchQueryProvider);
+  final searchIn = ref.watch(incomingSearchInProvider);
   final status = ref.watch(incomingStatusFilterProvider);
   final entityId = ref.watch(incomingEntityFilterProvider);
   final from = ref.watch(incomingDateFromFilterProvider);
@@ -63,7 +66,7 @@ final incomingListProvider = FutureProvider.autoDispose<List<IncomingListItem>>(
   final receiveMethod = ref.watch(incomingReceiveMethodFilterProvider);
 
   return api.incomingList(
-    search: search, status: status, entityId: entityId,
+    search: search, searchIn: searchIn, status: status, entityId: entityId,
     from: from, to: to, documentTypeId: docType,
     departmentId: departmentId, receiveMethod: receiveMethod
   );

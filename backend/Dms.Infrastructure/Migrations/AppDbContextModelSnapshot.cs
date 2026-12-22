@@ -17,7 +17,7 @@ namespace Dms.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.17")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1552,6 +1552,10 @@ namespace Dms.Infrastructure.Migrations
 
                     b.Property<string>("BodyJson")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BodySearch")
+                        .HasColumnType("nvarchar(max)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<int?>("CaseFileId")
                         .HasColumnType("int");

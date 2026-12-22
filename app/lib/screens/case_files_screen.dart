@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../widgets/highlighted_text.dart';
 import '../core/api_client.dart';
 import '../core/case_file_providers.dart';
 import '../core/session.dart';
@@ -45,6 +46,7 @@ class CaseFilesScreen extends ConsumerWidget {
             width: kCaseSearchWidth,
             child: DebouncedSearchField(
               hintText: 'بحث بعنوان المعاملة',
+              initialText: ref.read(caseSearchProvider),
               onChanged: (v) => ref.read(caseSearchProvider.notifier).state = v,
             ),
           ),
@@ -55,7 +57,7 @@ class CaseFilesScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           Expanded(
-            child: async.when(
+            child: SearchHighlight(query: ref.watch(caseSearchProvider), child: async.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(
                   child: Text('تعذّر جلب المعاملات: $e',
@@ -67,7 +69,7 @@ class CaseFilesScreen extends ConsumerWidget {
                       separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (_, i) => _CaseRow(item: items[i]),
                     ),
-            ),
+            )),
           ),
         ],
       ),
@@ -112,7 +114,7 @@ class _CaseRow extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.title,
+                HighlightedText(item.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),

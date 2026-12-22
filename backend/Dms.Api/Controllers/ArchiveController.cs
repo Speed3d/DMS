@@ -45,14 +45,14 @@ public sealed class ArchiveController(
     [HttpGet("lens")]
     public async Task<ActionResult<List<ArchiveLensItem>>> Lens(
         [FromQuery] string? search, [FromQuery] int? year, [FromQuery] int? month,
-        [FromQuery] int? departmentId, [FromQuery] string? source,
+        [FromQuery] int? departmentId, [FromQuery] string? source, [FromQuery] string? searchIn = null,
         CancellationToken ct = default)
     {
-        var rows = await svc.LensAsync(new ArchiveLensFilter(search, year, month, departmentId, source), ct);
+        var rows = await svc.LensAsync(new ArchiveLensFilter(search, year, month, departmentId, source, searchIn), ct);
         return rows.Select(r => new ArchiveLensItem(
             r.IsIncoming ? ArchiveSource.Incoming : ArchiveSource.Paper,
             r.Id, r.Number, r.Title, r.ArchivedAt, r.Year, r.Month,
-            r.EntityName, r.DocumentTypeName, r.Departments, r.Notes)).ToList();
+            r.EntityName, r.DocumentTypeName, r.Departments, r.Notes, r.MatchHint)).ToList();
     }
 
     /// <summary>

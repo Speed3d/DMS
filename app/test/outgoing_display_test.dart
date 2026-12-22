@@ -228,7 +228,7 @@ class _Api extends ApiClient {
   }
 
   @override
-  Future<List<OutgoingListItem>> outgoingList({String? status, String? search, int? typeId}) async {
+  Future<List<OutgoingListItem>> outgoingList({String? status, String? search, int? typeId, String? searchIn}) async {
     lastTypeId = typeId;
     return [
       OutgoingListItem.fromJson({

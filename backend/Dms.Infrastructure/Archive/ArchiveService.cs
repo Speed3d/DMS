@@ -21,13 +21,13 @@ public sealed record UpdateArchiveInput(
     int? DepartmentId = null);
 
 public sealed record ArchiveSearchInput(
-    string? Text, DateTime? From, DateTime? To, int? DocumentTypeId, int? EntityId);
+    string? Text, DateTime? From, DateTime? To, int? DocumentTypeId, int? EntityId, string? SearchIn = null);
 
 /// <summary>مرشِّحات «عدسة الأرشيف» (ADR-021) — تخدم الشاشة والتقرير معاً.</summary>
 /// <param name="Source">`Incoming` أو `Paper` أو فارغ = الاثنان.</param>
 public sealed record ArchiveLensFilter(
     string? Search = null, int? Year = null, int? Month = null,
-    int? DepartmentId = null, string? Source = null);
+    int? DepartmentId = null, string? Source = null, string? SearchIn = null);
 
 /// <summary>صفٌّ في عدسة الأرشيف — مصدرُه وارداً مؤرشفاً أو أضبارةً ورقية.</summary>
 /// <param name="IsIncoming">`true` للوارد المؤرشف، `false` للأضبارة الورقية.</param>
@@ -36,7 +36,7 @@ public sealed record ArchiveLensRow(
     bool IsIncoming, int Id, string Number, string Title,
     DateTime ArchivedAt, int Year, int Month,
     string? EntityName, string? DocumentTypeName,
-    List<string> Departments, string? Notes, decimal? AmountInIqd);
+    List<string> Departments, string? Notes, decimal? AmountInIqd, string? MatchHint = null);
 
 public interface IArchiveService
 {
@@ -82,6 +82,7 @@ public sealed class ArchiveService(
     {
         var items = new List<ArchiveLensRow>();
         var search = f.Search;
+        var terms = ArabicSearch.Terms(search);
 
         var wantIncoming = !string.Equals(f.Source, "Paper", StringComparison.OrdinalIgnoreCase);
         var wantPaper = !string.Equals(f.Source, "Incoming", StringComparison.OrdinalIgnoreCase);
@@ -96,10 +97,11 @@ public sealed class ArchiveService(
                 .Include(b => b.Assignments).ThenInclude(a => a.Department)
                 .AsQueryable();
 
-            if (!string.IsNullOrWhiteSpace(search))
-                q = q.Where(b => (b.IncomingNumber != null && b.IncomingNumber.Contains(search))
-                                 || b.Subject.Contains(search)
-                                 || (b.Keywords != null && b.Keywords.Contains(search)));
+            q = q.SearchText(search, f.SearchIn,
+                new("number", b => b.IncomingNumber), new("number", b => b.ExternalNumber),
+                new("subject", b => b.Subject), new("entity", b => b.Entity!.Name),
+                new("notes", b => b.Notes), new("notes", b => b.Keywords),
+                new("date", Date: b => b.ReceivedDate), new("date", Date: b => b.ExternalDate));
 
             if (f.DepartmentId.HasValue)
                 q = q.Where(b => b.Assignments.Any(a => a.DepartmentId == f.DepartmentId.Value));
@@ -122,14 +124,16 @@ public sealed class ArchiveService(
                     // 🔴 **الوارد بلا مبلغ عمداً**: أُلغي من الحساب المالي (قرار المالك
                     //    2026-07-25) لأنه يُسجَّل للمتابعة لا للمحاسبة. وإدراجه هنا كان
                     //    سيُضخّم إجمالي التقرير التفصيلي بلا معنى.
-                    null);
+                    null,
+                    ArabicSearch.Hint(terms, [b.IncomingNumber, b.Subject, b.Entity?.Name],
+                        ("رقم كتاب الجهة", b.ExternalNumber), ("الملاحظات", b.Notes), ("الكلمات المفتاحية", b.Keywords)));
             }));
         }
 
         // ---- المصدر الثاني: الأضابير الورقية القديمة ----
         if (wantPaper)
         {
-            var docs = await SearchAsync(new ArchiveSearchInput(search, null, null, null, null), ct);
+            var docs = await SearchAsync(new ArchiveSearchInput(search, null, null, null, null, f.SearchIn), ct);
             var docTypeNames = await db.DocumentTypes.ToDictionaryAsync(t => t.DocumentTypeId, t => t.Name, ct);
 
             items.AddRange(docs
@@ -143,7 +147,9 @@ public sealed class ArchiveService(
                         at, at.Year, at.Month, null,
                         a.DocumentTypeId is not null && docTypeNames.TryGetValue(a.DocumentTypeId.Value, out var tn) ? tn : null,
                         a.Department?.Name is null ? [] : [a.Department.Name],
-                        a.Notes, a.AmountInIqd);
+                        a.Notes, a.AmountInIqd,
+                        ArabicSearch.Hint(terms, [a.ArchiveNumber, a.Title],
+                            ("رقم الكتاب", a.BookNumber), ("الملاحظات", a.Notes), ("الكلمات المفتاحية", a.Keywords)));
                 }));
         }
 
@@ -186,11 +192,13 @@ public sealed class ArchiveService(
     public async Task<List<ArchiveDoc>> SearchAsync(ArchiveSearchInput f, CancellationToken ct = default)
     {
         var q = Query();
-        if (!string.IsNullOrWhiteSpace(f.Text))
-            q = q.Where(a => a.Title.Contains(f.Text)
-                || (a.Keywords != null && a.Keywords.Contains(f.Text))
-                || (a.BookNumber != null && a.BookNumber.Contains(f.Text))
-                || a.ArchiveNumber.Contains(f.Text));
+        q = q.SearchText(f.Text, f.SearchIn,
+            new("number", a => a.ArchiveNumber), new("number", a => a.BookNumber), new("subject", a => a.Title),
+            // لا علاقةَ معرَّفة بين الأضبارة والجهة — فاسمُها باستعلامٍ فرعيّ (وفلتر الشركة نافذٌ فيه).
+            new("entity", a => db.Entities.Where(e => e.EntityId == a.FromEntityId).Select(e => e.Name).FirstOrDefault()),
+            new("entity", a => db.Entities.Where(e => e.EntityId == a.ToEntityId).Select(e => e.Name).FirstOrDefault()),
+            new("notes", a => a.Notes), new("notes", a => a.Keywords),
+            new("date", Date: a => a.BookDate ?? a.CreatedAt));
         if (f.From is not null)
             q = q.Where(a => (a.BookDate ?? a.CreatedAt) >= f.From);
         if (f.To is not null)

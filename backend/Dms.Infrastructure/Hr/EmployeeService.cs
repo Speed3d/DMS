@@ -118,14 +118,9 @@ public sealed class EmployeeService(
         if (activeOnly is true) q = q.Where(x => x.IsActive && x.TerminationDate == null);
         else if (activeOnly is false) q = q.Where(x => !x.IsActive || x.TerminationDate != null);
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var s = search.Trim();
-            q = q.Where(x => x.Employee!.FullName.Contains(s)
-                          || (x.Employee.FullNameEn != null && x.Employee.FullNameEn.Contains(s))
-                          || (x.Employee.NationalId != null && x.Employee.NationalId.Contains(s))
-                          || x.Position.Contains(s));
-        }
+        q = q.SearchText(search, null,
+            new("name", x => x.Employee!.FullName), new("name", x => x.Employee!.FullNameEn),
+            new("nationalId", x => x.Employee!.NationalId), new("position", x => x.Position));
 
         return await q.OrderBy(x => x.DisplayOrder).ThenBy(x => x.Employee!.FullName).ToListAsync(ct);
     }

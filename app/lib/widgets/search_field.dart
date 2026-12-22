@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
+
 /// حقل بحثٍ **يبحث وأنت تكتب** — بلا ضغط `Enter` (بلاغ المالك 2026-08-20).
 ///
 /// 🔴 **لماذا ودجةٌ واحدة لا `onChanged` في كل شاشة؟** لأن البحث الحيّ ثلاثةُ قرارات لا
@@ -22,16 +24,31 @@ class DebouncedSearchField extends StatefulWidget {
   final TextEditingController? controller;
   final String hintText;
 
+  /// ما يبدأ به الحقل إن كان البحث محفوظاً في مزوّد — 🐛 بلاه يعود المستخدم إلى قائمةٍ **ما زالت مفلترة**
+  /// وحقلُ بحثها فارغ، فتبدو ناقصةً بلا سبب.
+  final String initialText;
+
   /// يُنادى بعد سكون [debounce] — أو فور الضغط على `Enter`.
   final ValueChanged<String> onChanged;
   final Duration debounce;
+
+  /// حقول «البحث في» (مفتاح ⟵ اسم) — `null` يُخفي الاختيار (ADR-067).
+  final Map<String, String>? fields;
+
+  /// المختار منها، و`null` = الكل.
+  final String? searchIn;
+  final ValueChanged<String?>? onSearchInChanged;
 
   const DebouncedSearchField({
     super.key,
     this.controller,
     required this.hintText,
+    this.initialText = '',
     required this.onChanged,
     this.debounce = const Duration(milliseconds: 350),
+    this.fields,
+    this.searchIn,
+    this.onSearchInChanged,
   });
 
   @override
@@ -40,7 +57,7 @@ class DebouncedSearchField extends StatefulWidget {
 
 class _DebouncedSearchFieldState extends State<DebouncedSearchField> {
   late final TextEditingController _controller =
-      widget.controller ?? TextEditingController();
+      widget.controller ?? TextEditingController(text: widget.initialText);
   Timer? _timer;
   String _lastSent = '';
 
@@ -118,7 +135,38 @@ class _DebouncedSearchFieldState extends State<DebouncedSearchField> {
                     },
                   ),
           ),
+          if (widget.fields != null) _fieldPicker(theme),
         ],
+      ),
+    );
+  }
+
+  /// «البحث في: …» — داخل الحقل نفسه فلا يُضاف عنصرٌ إلى شريطٍ مزدحم بالفلاتر.
+  Widget _fieldPicker(ThemeData theme) {
+    final chosen = widget.searchIn;
+    final active = chosen != null;
+    final color = active ? AppColors.action(context) : theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.7);
+    // ⚠️ `''` لا `null`: القائمة تعدّ القيمة `null` إلغاءً فلا تنادي `onSelected`.
+    return PopupMenuButton<String>(
+      key: const Key('search-in'),
+      tooltip: 'البحث في',
+      initialValue: chosen ?? '',
+      onSelected: (v) {
+        // ما كُتب ولم تنقضِ مهلتُه يُرسَل مع الاختيار — وإلا بحث الاختيار بالنصّ السابق.
+        _fire(_controller.text);
+        widget.onSearchInChanged?.call(v.isEmpty ? null : v);
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: '', child: Text('الكل')),
+        for (final f in widget.fields!.entries) PopupMenuItem(value: f.key, child: Text(f.value)),
+      ],
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(active ? (widget.fields![chosen] ?? 'الكل') : 'الكل',
+              style: TextStyle(fontSize: 12.5, color: color, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+          Icon(Icons.arrow_drop_down_rounded, size: 20, color: color),
+        ]),
       ),
     );
   }

@@ -287,11 +287,12 @@ class ApiClient {
       _post('/exchange-rates', {'currency': currency, 'rate': rate, 'effectiveDate': DateTime.now().toIso8601String()});
 
   // ---------- الصادر ----------
-  Future<List<OutgoingListItem>> outgoingList({String? status, String? search, int? typeId}) async {
+  Future<List<OutgoingListItem>> outgoingList({String? status, String? search, int? typeId, String? searchIn}) async {
     final q = <String, dynamic>{};
     if (status != null) q['status'] = status;
     if (typeId != null) q['typeId'] = typeId;   // فلتر نوع الكتاب (ADR-057)
     if (search != null && search.isNotEmpty) q['search'] = search;
+    if (search != null && search.isNotEmpty && searchIn != null) q['searchIn'] = searchIn;   // ADR-067
     return (await _get('/outgoing', query: q) as List).map((e) => OutgoingListItem.fromJson(e)).toList();
   }
 
@@ -387,10 +388,11 @@ class ApiClient {
   Future<List<IncomingListItem>> incomingList({
     String? search, String? status, int? entityId,
     DateTime? from, DateTime? to, int? documentTypeId,
-    int? departmentId, int? receiveMethod,
+    int? departmentId, int? receiveMethod, String? searchIn,
   }) async {
     final q = <String, dynamic>{};
     if (search != null && search.isNotEmpty) q['search'] = search;
+    if (search != null && search.isNotEmpty && searchIn != null) q['searchIn'] = searchIn;   // ADR-067
     if (status != null && status.isNotEmpty) q['status'] = status;
     if (entityId != null) q['entityId'] = entityId;
     if (from != null) q['from'] = from.toIso8601String();
@@ -569,10 +571,11 @@ class ApiClient {
   /// Hint: الدمج يتم في الخادم لا هنا — ليبقى العميل رفيعاً، ولأن قاعدة رؤية الوارد
   /// (ADR-015 + ADR-018) لا يجوز أن تُنسخ في العميل حيث لا تُفرض أصلاً.
   Future<List<ArchiveLensItem>> archiveLens({
-    String? search, int? year, int? month, int? departmentId, String? source,
+    String? search, int? year, int? month, int? departmentId, String? source, String? searchIn,
   }) async {
     final q = <String, dynamic>{};
     if (search != null && search.isNotEmpty) q['search'] = search;
+    if (search != null && search.isNotEmpty && searchIn != null) q['searchIn'] = searchIn;   // ADR-067
     if (year != null) q['year'] = year;
     if (month != null) q['month'] = month;
     if (departmentId != null) q['departmentId'] = departmentId;

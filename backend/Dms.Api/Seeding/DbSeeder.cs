@@ -15,7 +15,7 @@ public static class DbSeeder
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
 
-        await db.Database.MigrateAsync();
+        await db.MigrateAndBackfillAsync();
 
         if (!await db.Users.IgnoreQueryFilters().AnyAsync())
         {

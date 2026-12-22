@@ -2,6 +2,8 @@
 
 > المصدر: `Dms.Domain`. مُطبّق عبر migration `InitialCreate` على SQL Server.
 
+> 🔎 **المهاجرة 36 (`AddOutgoingBodySearch` — ADR-067):** `OutgoingBooks.BodySearch nvarchar(max) COLLATE Latin1_General_100_BIN2 NULL` — نصّ المتن وجداوله موحَّداً للبحث. يشتقّه `AppDbContext`، و`null` = يُعبَّأ عند الإقلاع.
+
 ## الكيانات
 
 ### Company

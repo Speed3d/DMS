@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../widgets/search_field.dart';
+import '../core/arabic_search.dart';
+import '../widgets/highlighted_text.dart';
 import '../models.dart';
 import '../core/api_client.dart';
 import '../core/session.dart';
@@ -491,6 +494,7 @@ class _EntitiesTab extends ConsumerStatefulWidget {
 
 class _EntitiesTabState extends ConsumerState<_EntitiesTab> {
   late Future _f;
+  String _query = '';
   @override
   void initState() { super.initState(); _f = ref.read(apiClientProvider).entities(); }
   void _reload() => setState(() { _f = ref.read(apiClientProvider).entities(); });
@@ -548,10 +552,20 @@ class _EntitiesTabState extends ConsumerState<_EntitiesTab> {
             addLabel: 'جهة جديدة',
             onAdd: _add,
             children: [
-              for (final e in list)
+              // القائمة محمَّلةٌ كلُّها، فالبحث هنا بلا طلبٍ إلى الخادم — وبقواعده نفسها (ADR-067).
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: DebouncedSearchField(
+                  key: const Key('entities-search'),
+                  hintText: 'ابحث باسم الجهة...',
+                  debounce: const Duration(milliseconds: 150),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+              for (final e in list.where((e) => matchesSearch(_query, [e.name as String?])))
                 ListTile(
                   leading: const Icon(Icons.account_balance),
-                  title: Text(e.name),
+                  title: SearchHighlight(query: _query, child: HighlightedText(e.name)),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline, color: Colors.red),
                     tooltip: 'حذف الجهة',

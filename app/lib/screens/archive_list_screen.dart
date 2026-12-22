@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../core/arabic_search.dart';
+import '../widgets/highlighted_text.dart';
 import '../core/incoming_providers.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
@@ -22,6 +24,7 @@ class ArchiveListScreen extends ConsumerStatefulWidget {
 class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
   late Future<List<ArchiveLensItem>> _future;
   final _search = TextEditingController();
+  String? _searchIn;   // «البحث في» — null = الكل (ADR-067)
 
   /// فلاتر العدسة — `null` في أيٍّ منها = بلا تقييد.
   int? _year, _month, _departmentId;
@@ -40,7 +43,7 @@ class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
   /// الوارد المؤرشف (يبقى كتاباً وارداً، لا يُنقل) والأضابير الورقية القديمة.
   void _reload() {
     _future = ref.read(apiClientProvider).archiveLens(
-          search: _search.text, year: _year, month: _month,
+          search: _search.text, searchIn: _searchIn, year: _year, month: _month,
           departmentId: _departmentId, source: _source,
         );
     setState(() {});
@@ -72,7 +75,10 @@ class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
                 // 🔍 **يبحث وأنت تكتب** (بلاغ المالك) — والمهلة والتكرار داخل الودجة.
                 final searchWidget = DebouncedSearchField(
                   controller: _search,
-                  hintText: 'ابحث بعنوان المستند، رقم الكتاب، أو الكلمات المفتاحية...',
+                  hintText: 'ابحث بالعنوان أو الرقم أو الجهة أو الملاحظات...',
+                  fields: kArchiveSearchFields,
+                  searchIn: _searchIn,
+                  onSearchInChanged: (v) { _searchIn = v; _reload(); },
                   onChanged: (_) => _reload(),
                 );
 
@@ -165,7 +171,7 @@ class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
             Expanded(
               child: CustomCard(
                 padding: EdgeInsets.zero,
-                child: FutureBuilder<List<ArchiveLensItem>>(
+                child: SearchHighlight(query: _search.text, searchIn: _searchIn, child: FutureBuilder<List<ArchiveLensItem>>(
                   future: _future,
                   builder: (context, snap) {
                     if (snap.connectionState != ConnectionState.done) {
@@ -227,7 +233,7 @@ class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text(it.number, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                                                HighlightedText(it.number, field: 'number', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                                                 const SizedBox(height: 4),
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -254,16 +260,18 @@ class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.5)),
+                                                HighlightedText(it.title, field: 'subject', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.5)),
                                                 if (it.documentTypeName != null || it.entityName != null) ...[
                                                   const SizedBox(height: 4),
-                                                  Text(
+                                                  HighlightedText(
                                                     [it.documentTypeName, it.entityName].where((e) => e != null).join(' · '),
+                                                    field: 'entity',
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
                                                     style: TextStyle(fontSize: 11.5, color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.6)),
                                                   ),
                                                 ],
+                                                SearchMatchHint(it.matchHint),
                                               ],
                                             ),
                                           ),
@@ -331,7 +339,7 @@ class _ArchiveListScreenState extends ConsumerState<ArchiveListScreen> {
                       }
                     );
                   },
-                ),
+                )),
               ),
             ),
           ],

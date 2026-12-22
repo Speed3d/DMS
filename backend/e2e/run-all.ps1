@@ -13,7 +13,7 @@ $env:ConnectionStrings__Default="Server=.;Database=$DbName;Integrated Security=t
 $env:ASPNETCORE_URLS="http://localhost:$Port"; $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:SystemControl__StateFile="$work\state.json"; $env:Backup__Dir="$work\Backups"; $env:Storage__LocalRoot="$work\storage"
 $srv=Start-Process dotnet -ArgumentList "`"$Dll`"" -WorkingDirectory (Split-Path $Dll) -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\server.log" -RedirectStandardError "$work\server.err"
-$up=$false; foreach($i in 1..60){ try{ $null=Invoke-RestMethod "http://localhost:$Port/api/system/status" -TimeoutSec 3; $up=$true; break }catch{ Start-Sleep 1 } }
+$up=$false; foreach($i in 1..60){ if($srv.HasExited){ break }; try{ $null=Invoke-RestMethod "http://localhost:$Port/api/system/status" -TimeoutSec 3; $up=$true; break }catch{ Start-Sleep 1 } }
 if(-not $up){ 'SERVER DOWN'; Get-Content "$work\server.err","$work\server.log" -Tail 20; exit 1 }
 $B="http://localhost:$Port/api"; $P='Admin@12345'; $D="Server=.;Database=$DbName;Integrated Security=true;TrustServerCertificate=True"
 $x=@(
@@ -21,7 +21,7 @@ $x=@(
  @('departments',"-AdminPwd $P -Base $B"),@('incoming',"-AdminPwd $P -BaseUrl $B"),@('hr',"-AdminPwd $P -Base $B"),@('profile',"-AdminPwd $P -Base $B"),
  @('reports',"-AdminPwd $P -Base $B"),@('tasks',"-AdminPwd $P -Base $B"),@('case-files',"-AdminPwd $P -Base $B"),@('verify',"-AdminPwd $P -Base $B -Root http://localhost:$Port"),
  @('gaps',"-AdminPwd $P -Base $B -Db '$D'"),@('version',"-AdminPwd $P -Base $B -Db '$D'"),@('outgoing-log',"-AdminPwd $P -Base $B -Db '$D'"),@('outgoing-tables',"-AdminPwd $P -Base $B -Db '$D'"),
- @('numbering',"-AdminPwd $P -Base $B -Db '$D'"),@('security',"-AdminPwd $P -Base $B -Db '$D'"),
+ @('numbering',"-AdminPwd $P -Base $B -Db '$D'"),@('search',"-AdminPwd $P -Base $B -Db '$D'"),@('security',"-AdminPwd $P -Base $B -Db '$D'"),
  @('lockdown',"-AdminPwd $P -Base $B -Db '$D' -StateFile '$work\state.json' -ApiDll '$Dll'"),@('drafts',"-AdminPwd $P -Base $B -Db '$D'"),
  @('password-change',"-AdminPwd $P -Base $B -Db '$D'"),@('backup-upload',"-AdminPwd $P -Base $B -BackupDir '$work\Backups'"),@('backup-restore',"-AdminPwd $P -BaseUrl $B"))
 if($Only){ $k=$Only.Split(','); $x=@($x | ? { $k -contains $_[0] }) }

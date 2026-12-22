@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../widgets/search_field.dart';
+import '../widgets/highlighted_text.dart';
 import '../core/hr_providers.dart';
 import '../core/nav_intent.dart';
 import '../core/session.dart';
@@ -155,34 +157,11 @@ class _EmployeeListScreenState extends ConsumerState<EmployeeListScreen> {
                 final isSmall = constraints.maxWidth <
                     (showLeavesChip ? kEmpToolbarNarrowWithChip : kEmpToolbarNarrow);
 
-                final searchWidget = Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: theme.dividerColor, width: 1.5),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Icon(Icons.search_rounded,
-                          color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.4)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _search,
-                          onSubmitted: (_) => _reload(),
-                          decoration: InputDecoration(
-                            hintText: 'ابحث بالاسم، رقم الهوية، أو الصفة...',
-                            border: InputBorder.none,
-                            hintStyle: TextStyle(
-                                fontSize: 14,
-                                color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.4)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                // 🔍 كبقية القوائم: يبحث وأنت تكتب (كان ينتظر Enter).
+                final searchWidget = DebouncedSearchField(
+                  controller: _search,
+                  hintText: 'ابحث بالاسم، رقم الهوية، أو الصفة...',
+                  onChanged: (_) => _reload(),
                 );
 
                 final filterWidget = _StatusFilter(
@@ -343,13 +322,13 @@ class _EmployeeListScreenState extends ConsumerState<EmployeeListScreen> {
                   }
                   // 🔴 **المفكوك يفتح سجلّه لا بطاقته**: بطاقته تردّ 404 بعد الفكّ (لم يعد
                   //    مُسنَداً هنا)، والمطلوب أصلاً هو **سجلّ تغييراته** — وهو يبقى مقروءاً.
-                  return _EmployeeTable(
+                  return SearchHighlight(query: _search.text, child: _EmployeeTable(
                     items: items,
                     unlinked: _filter == _EmpFilter.unlinked,
                     onTap: (e) => _filter == _EmpFilter.unlinked
                         ? _openUnlinkedLog(e)
                         : _openDetail(e.employeeId),
-                  );
+                  ));
                 },
               ),
             ),
@@ -718,12 +697,12 @@ class _EmployeeTable extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(e.fullName,
+                              HighlightedText(e.fullName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               if (e.nationalId != null && e.nationalId!.isNotEmpty)
-                                Text('هوية: ${e.nationalId}',
+                                HighlightedText('هوية: ${e.nationalId}',
                                     style: TextStyle(
                                         fontSize: 11.5,
                                         color: theme.textTheme.bodyMedium?.color
@@ -733,7 +712,7 @@ class _EmployeeTable extends StatelessWidget {
                         ),
                         Expanded(
                             flex: 2,
-                            child: Text(e.position,
+                            child: HighlightedText(e.position,
                                 maxLines: 1, overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 13))),
                         Expanded(

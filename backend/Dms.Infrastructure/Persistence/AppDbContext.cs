@@ -83,8 +83,31 @@ public class AppDbContext : DbContext
         "DmsTaskUpdates", "DmsTaskParticipants", "Notifications", "ClientRequests"
     ];
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        SyncBodyText();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        SyncBodyText();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // 🔑 هنا لا في مسارات الحفظ الثلاثة: مسارٌ رابعٌ ينساه يُخرج كتبه من البحث بلا أثر (ADR-067).
+    private void SyncBodyText()
+    {
+        foreach (var e in ChangeTracker.Entries<OutgoingBook>())
+            if (e.State == EntityState.Added
+                || (e.State == EntityState.Modified && e.Property(x => x.BodyHtml).IsModified))
+                e.Entity.BodySearch = OutgoingBodyText.ForSearch(e.Entity.BodyHtml);
+    }
+
     protected override void OnModelCreating(ModelBuilder b)
     {
+        TextSearch.Map(b);
+
         // ---- Company ----
         b.Entity<Company>(e =>
         {
@@ -182,6 +205,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.ExchangeRate).HasPrecision(18, 4);
             e.Property(x => x.AmountInIqd).HasPrecision(18, 2);
             e.Property(x => x.RowVersion).IsRowVersion();
+            // ترتيبٌ ثنائيّ: النصّ موحَّدٌ أصلاً، والمقارنة اللغوية أبطأ بمرّات على متونٍ طويلة (ADR-067).
+            e.Property(x => x.BodySearch).UseCollation(TextSearch.Binary);
 
             // رقم فريد لكل (شركة + سنة) + رقم رسمي فريد (للصفوف غير المحذوفة — ADR-064)
             e.HasIndex(x => new { x.CompanyId, x.Year, x.SerialNo })

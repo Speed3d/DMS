@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../core/arabic_search.dart';
+import '../widgets/highlighted_text.dart';
 import '../core/nav_intent.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
@@ -24,6 +26,7 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
   late Future<List<OutgoingListItem>> _future;
   String? _status;
   final _search = TextEditingController();
+  String? _searchIn;   // «البحث في» — null = الكل (ADR-067)
 
   // ── فلتر نوع الكتاب (ADR-057) ──
   int? _typeId;
@@ -50,7 +53,7 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
   }
 
   void _reload() {
-    _future = ref.read(apiClientProvider).outgoingList(status: _status, search: _search.text, typeId: _typeId);
+    _future = ref.read(apiClientProvider).outgoingList(status: _status, search: _search.text, searchIn: _searchIn, typeId: _typeId);
     setState(() {});
   }
 
@@ -76,7 +79,10 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
                 // 🔍 **يبحث وأنت تكتب** (بلاغ المالك) — والمهلة والتكرار داخل الودجة.
                 final searchWidget = DebouncedSearchField(
                   controller: _search,
-                  hintText: 'ابحث برقم الكتاب، الموضوع، أو اسم الجهة...',
+                  hintText: 'ابحث بالرقم أو الموضوع أو الجهة أو نصّ الكتاب...',
+                  fields: kOutgoingSearchFields,
+                  searchIn: _searchIn,
+                  onSearchInChanged: (v) { _searchIn = v; _reload(); },
                   onChanged: (_) => _reload(),
                 );
 
@@ -214,7 +220,7 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
             Expanded(
               child: CustomCard(
                 padding: EdgeInsets.zero,
-                child: FutureBuilder<List<OutgoingListItem>>(
+                child: SearchHighlight(query: _search.text, searchIn: _searchIn, child: FutureBuilder<List<OutgoingListItem>>(
                   future: _future,
                   builder: (context, snap) {
                     if (snap.connectionState != ConnectionState.done) {
@@ -277,7 +283,7 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text(it.number ?? 'مسودة (بلا رقم)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                                                HighlightedText(it.number ?? 'مسودة (بلا رقم)', field: 'number', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                                                 const SizedBox(height: 4),
                                                 Text(DateFormat('yyyy/MM/dd').format(it.date), style: TextStyle(color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.6), fontSize: 12)),
                                               ],
@@ -295,7 +301,7 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
                                                   child: const Icon(Icons.business_rounded, size: 16, color: AppColors.gold),
                                                 ),
                                                 const SizedBox(width: 8),
-                                                Expanded(child: Text(it.entityName, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                                Expanded(child: HighlightedText(it.entityName, field: 'entity', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
                                               ],
                                             ),
                                           ),
@@ -306,7 +312,8 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text(it.subject, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, height: 1.5)),
+                                                HighlightedText(it.subject, field: 'subject', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, height: 1.5)),
+                                                SearchMatchHint(it.matchHint),
                                                 // نوع الكتاب (ADR-057) — تصنيفٌ يُرى في القائمة بلا عمودٍ جديد يضيّق الجدول
                                                 if (it.bookTypeName != null && it.bookTypeName!.isNotEmpty)
                                                   Text(it.bookTypeName!,
@@ -384,7 +391,7 @@ class _OutgoingListScreenState extends ConsumerState<OutgoingListScreen> {
                       }
                     );
                   },
-                ),
+                )),
               ),
             ),
           ],

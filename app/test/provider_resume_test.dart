@@ -288,13 +288,13 @@ class _ShellApi extends ApiClient {
   //    **فبدت الشارات الأربعُ معطوبةً وهي سليمة**. خامسُ تكرارٍ لدرس «قبل تصديق فشلٍ،
   //    تحقّق من الأداة»، وهذه المرّة كاد يدفعني إلى «إصلاح» ما ليس معطوباً.
   @override
-  Future<List<OutgoingListItem>> outgoingList({String? status, String? search, int? typeId}) async => const [];
+  Future<List<OutgoingListItem>> outgoingList({String? status, String? search, int? typeId, String? searchIn}) async => const [];
 
   @override
   Future<List<IncomingListItem>> incomingList({
     String? search, String? status, int? entityId,
     DateTime? from, DateTime? to, int? documentTypeId,
-    int? departmentId, int? receiveMethod,
+    int? departmentId, int? receiveMethod, String? searchIn,
   }) async => const [];
 
   @override

@@ -426,7 +426,7 @@ public sealed class BackupService(
         //       نرقّي المخطّط لأحدث migration بعد الاستعادة — عملية عديمة الأثر إن كانت النسخة محدّثة أصلاً،
         //       وتنقذ البيانات من نسخة قديمة إن كانت أقدم. بدونها تفشل أي كتابة تعتمد على عمود جديد.
         progress?.Report("ترقية المخطّط وتسجيل الاستعادة");
-        await db.Database.MigrateAsync(none);
+        await db.MigrateAndBackfillAsync(none);
 
         // Hint: بعد استبدال القاعدة بالكامل صار متتبّع التغييرات قديماً — يتعقّب كياناً (سجلّ النسخة المُحمَّل
         //       في البداية) لم يعُد يطابق الحالة الجديدة. نُفرّغه حتى لا يتعارض مع الكتابة التالية.
@@ -725,7 +725,7 @@ public sealed class BackupService(
         //    أقدم من الكود) ← تفريغ متتبّع التغييرات (صار يتعقّب كياناتٍ من قاعدة مستبدَلة).
         SqlConnection.ClearAllPools();
         progress?.Report("ترقية المخطّط وتسجيل الاستعادة");
-        await db.Database.MigrateAsync(none);
+        await db.MigrateAndBackfillAsync(none);
         db.ChangeTracker.Clear();
 
         db.BackupRecords.Add(new BackupRecord

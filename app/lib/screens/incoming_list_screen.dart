@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../core/arabic_search.dart';
+import '../widgets/highlighted_text.dart';
 import '../core/theme.dart';
 import '../core/incoming_providers.dart';
 import '../models.dart';
@@ -38,7 +40,11 @@ class IncomingListScreen extends ConsumerWidget {
 
               // 🔍 **يبحث وأنت تكتب** (بلاغ المالك) — والمهلة والتكرار داخل الودجة.
               final searchWidget = DebouncedSearchField(
-                hintText: 'ابحث برقم الكتاب، الموضوع، أو اسم الجهة...',
+                hintText: 'ابحث بالرقم أو الموضوع أو الجهة أو الملاحظات...',
+                initialText: ref.read(incomingSearchQueryProvider),
+                fields: kIncomingSearchFields,
+                searchIn: ref.watch(incomingSearchInProvider),
+                onSearchInChanged: (v) => ref.read(incomingSearchInProvider.notifier).state = v,
                 onChanged: (val) =>
                     ref.read(incomingSearchQueryProvider.notifier).state = val,
               );
@@ -232,7 +238,10 @@ class IncomingListScreen extends ConsumerWidget {
             Expanded(
               child: CustomCard(
                 padding: EdgeInsets.zero,
-                child: asyncList.when(
+                child: SearchHighlight(
+                  query: ref.watch(incomingSearchQueryProvider),
+                  searchIn: ref.watch(incomingSearchInProvider),
+                  child: asyncList.when(
                   loading: () => const Center(child: CircularProgressIndicator(color: AppColors.gold)),
                   error: (err, _) => Center(
                       child: Text('حدث خطأ أثناء تحميل البيانات: $err',
@@ -296,7 +305,8 @@ class IncomingListScreen extends ConsumerWidget {
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Text(it.incomingNumber ?? 'بلا رقم',
+                                              HighlightedText(it.incomingNumber ?? 'بلا رقم',
+                                                  field: 'number',
                                                   style: const TextStyle(
                                                       fontWeight: FontWeight.bold, fontSize: 13.5)),
                                               const SizedBox(height: 4),
@@ -325,7 +335,8 @@ class IncomingListScreen extends ConsumerWidget {
                                               ),
                                               const SizedBox(width: 8),
                                               Expanded(
-                                                  child: Text(it.entityName,
+                                                  child: HighlightedText(it.entityName,
+                                                      field: 'entity',
                                                       style: const TextStyle(
                                                           fontSize: 13,
                                                           fontWeight: FontWeight.w600),
@@ -338,10 +349,17 @@ class IncomingListScreen extends ConsumerWidget {
                                         // الموضوع
                                         Expanded(
                                           flex: 3,
-                                          child: Text(it.subject,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontSize: 13, height: 1.5)),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              HighlightedText(it.subject,
+                                                  field: 'subject',
+                                                  maxLines: 2,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(fontSize: 13, height: 1.5)),
+                                              SearchMatchHint(it.matchHint),
+                                            ],
+                                          ),
                                         ),
 
                                         // الأقسام المحال إليها — قد تكون أكثر من واحد (ADR-018)
@@ -430,7 +448,7 @@ class IncomingListScreen extends ConsumerWidget {
                       return tableContent;
                     });
                   },
-                ),
+                )),
               ),
             ),
           ],

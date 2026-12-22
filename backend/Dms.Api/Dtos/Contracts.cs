@@ -405,7 +405,9 @@ public sealed record OutgoingListItem(
     /// <summary>شارةُ المعاملة في القائمة — `null` لمن لا معاملة له (ADR-045).</summary>
     int? CaseFileId = null,
     /// <summary>نوع الكتاب (ADR-057).</summary>
-    int? OutgoingBookTypeId = null, string? OutgoingBookTypeName = null);
+    int? OutgoingBookTypeId = null, string? OutgoingBookTypeName = null,
+    /// <summary>مقتطفٌ من المتن حول كلمة البحث حين لا تظهر في الأعمدة المعروضة (ADR-067).</summary>
+    string? MatchHint = null);
 
 public sealed record OutgoingDetail(
     int OutgoingId, int CompanyId, string? Number, int? Year, int? SerialNo, DateTime Date,
@@ -477,7 +479,9 @@ public sealed record IncomingListItem(
     /// ⚠️ **المعرّف لا العنوان**: العنوان قد يحمل موضوع كتابٍ محجوبٍ عن الناظر، والشارة
     /// لا تحتاج إلا أن تقول «هذا الكتاب جزءٌ من خيط» وتفتحه عند النقر.
     /// </remarks>
-    int? CaseFileId = null);
+    int? CaseFileId = null,
+    /// <summary>مقتطفٌ من الملاحظات أو الكلمات المفتاحية حول كلمة البحث (ADR-067).</summary>
+    string? MatchHint = null);
 
 public sealed record IncomingDetail(
     int IncomingId, int CompanyId, string? IncomingNumber, int? Year, int? SerialNo,
@@ -570,7 +574,9 @@ public sealed record ArchiveLensItem(
     string? EntityName,
     string? DocumentTypeName,
     List<string> DepartmentNames,
-    string? Note);
+    string? Note,
+    /// <summary>مقتطفٌ من حقلٍ غير معروض حول كلمة البحث (ADR-067).</summary>
+    string? MatchHint = null);
 
 public sealed record ArchiveDetail(
     int ArchiveId, int CompanyId, string ArchiveNumber, string Title, string? BookNumber, DateTime? BookDate,

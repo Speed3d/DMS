@@ -1,3 +1,4 @@
+using Dms.Infrastructure.Persistence;
 using System.ComponentModel.DataAnnotations;
 using Dms.Api.Auth;
 using Dms.Api.Dtos;
@@ -24,19 +25,16 @@ public sealed class IncomingController(
         [FromQuery] string? search, [FromQuery] string? status, [FromQuery] int? entityId,
         [FromQuery] DateTime? from, [FromQuery] DateTime? to,
         [FromQuery] int? documentTypeId, [FromQuery] int? departmentId,
-        [FromQuery] int? receiveMethod, CancellationToken ct)
+        [FromQuery] int? receiveMethod, [FromQuery] string? searchIn, CancellationToken ct)
     {
         var q = incomingService.Query().Include(b => b.Entity)
             .Include(b => b.Assignments).ThenInclude(a => a.Department).AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(search))
-            q = q.Where(b =>
-                (b.IncomingNumber != null && b.IncomingNumber.Contains(search)) ||
-                (b.ExternalNumber != null && b.ExternalNumber.Contains(search)) ||
-                b.Subject.Contains(search) ||
-                (b.Keywords != null && b.Keywords.Contains(search)) ||
-                (b.Notes != null && b.Notes.Contains(search)) ||
-                b.Entity!.Name.Contains(search));
+        q = q.SearchText(search, searchIn,
+            new("number", b => b.IncomingNumber), new("number", b => b.ExternalNumber),
+            new("subject", b => b.Subject), new("entity", b => b.Entity!.Name),
+            new("notes", b => b.Notes), new("notes", b => b.Keywords),
+            new("date", Date: b => b.ReceivedDate), new("date", Date: b => b.ExternalDate));
 
         // ⚠️ المؤرشف يُستبعد من القائمة **الافتراضية** فقط — مكانه صار قسم الأرشيف.
         //    ويظهر فور اختيار الحالة «مؤرشف» صراحةً من الفلتر، فلا يضيع على من يبحث عنه.
@@ -84,10 +82,21 @@ public sealed class IncomingController(
                 b.Subject, b.Entity!.Name, b.Status,
                 // الأقسام صارت متعدّدة (ADR-018) — تُعرض مجموعةً في عمود واحد.
                 b.Assignments.Select(a => a.Department!.Name).ToList(), b.AmountInIqd,
-                b.CaseFileId))
+                b.CaseFileId, null))
             .ToListAsync(ct);
 
-        return Ok(list);
+        // 🔎 ما وُجد في الملاحظات أو الكلمات المفتاحية أو رقم الجهة — ولا تعرضه القائمة (ADR-067).
+        var terms = ArabicSearch.Terms(search);
+        if (terms.Count == 0) return Ok(list);
+        static string?[] Shown(IncomingListItem r) => [r.IncomingNumber, r.Subject, r.EntityName];
+        var ids = list.Where(r => terms.Any(t => !Shown(r).Any(s => ArabicSearch.Fold(s).Contains(t))))
+            .Take(200).Select(r => r.IncomingId).ToList();
+        if (ids.Count == 0) return Ok(list);
+        var hidden = await incomingService.Query().Where(b => ids.Contains(b.IncomingId))
+            .Select(b => new { b.IncomingId, b.ExternalNumber, b.Notes, b.Keywords }).ToDictionaryAsync(b => b.IncomingId, ct);
+        return Ok(list.Select(r => hidden.TryGetValue(r.IncomingId, out var h)
+            ? r with { MatchHint = ArabicSearch.Hint(terms, Shown(r),
+                ("رقم كتاب الجهة", h.ExternalNumber), ("الملاحظات", h.Notes), ("الكلمات المفتاحية", h.Keywords)) } : r).ToList());
     }
 
     [HttpGet("{id:int}")]

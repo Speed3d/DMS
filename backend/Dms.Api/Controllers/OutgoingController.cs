@@ -25,21 +25,36 @@ public sealed class OutgoingController(
 {
     [HttpGet]
     public async Task<ActionResult<List<OutgoingListItem>>> List(
-        [FromQuery] BookStatus? status, [FromQuery] string? search, [FromQuery] int? typeId, CancellationToken ct = default)
+        [FromQuery] BookStatus? status, [FromQuery] string? search, [FromQuery] int? typeId,
+        [FromQuery] string? searchIn = null, CancellationToken ct = default)
     {
         var q = svc.Query();
         if (status is not null) q = q.Where(b => b.Status == status);
         if (typeId is not null) q = q.Where(b => b.OutgoingBookTypeId == typeId);
-        if (!string.IsNullOrWhiteSpace(search))
-            q = q.Where(b => b.Subject.Contains(search) || (b.Number != null && b.Number.Contains(search)));
+        q = q.SearchText(search, searchIn,
+            new("number", b => b.Number), new("subject", b => b.Subject), new("entity", b => b.Entity!.Name),
+            new("body", b => b.BodySearch, Folded: true), new("date", Date: b => b.Date));
 
-        return await q.OrderByDescending(b => b.CreatedAt)
+        var rows = await q.OrderByDescending(b => b.CreatedAt)
             .Select(b => new OutgoingListItem(
                 b.OutgoingId, b.Number, b.Date, b.Subject, b.Entity!.Name,
                 b.Status, b.AmountInIqd, b.CreatedAt, b.CaseFileId,
                 // علاقةٌ اختيارية ⟵ LEFT JOIN: الفلتر العام على الأنواع لا يحذف الكتاب من القائمة (درس ADR-034).
-                b.OutgoingBookTypeId, b.OutgoingBookType != null ? b.OutgoingBookType.Name : null))
+                b.OutgoingBookTypeId, b.OutgoingBookType != null ? b.OutgoingBookType.Name : null, null))
             .ToListAsync(ct);
+
+        // 🔎 ما وُجد في **المتن** يُعرض مقتطفه — وإلا ظهر كتابٌ لا أثر فيه لما كُتب (ADR-067).
+        var terms = ArabicSearch.Terms(search);
+        if (terms.Count == 0) return rows;
+        static string?[] Shown(OutgoingListItem r) => [r.Number, r.Subject, r.EntityName];
+        // للصفوف الأولى وحدها: بحثٌ واسع لا يجرّ متون آلاف الكتب إلى الذاكرة.
+        var ids = rows.Where(r => terms.Any(t => !Shown(r).Any(s => ArabicSearch.Fold(s).Contains(t))))
+            .Take(200).Select(r => r.OutgoingId).ToList();
+        if (ids.Count == 0) return rows;
+        var bodies = await svc.Query().Where(b => ids.Contains(b.OutgoingId))
+            .Select(b => new { b.OutgoingId, b.BodyHtml }).ToDictionaryAsync(b => b.OutgoingId, b => b.BodyHtml, ct);
+        return rows.Select(r => bodies.TryGetValue(r.OutgoingId, out var body)
+            ? r with { MatchHint = ArabicSearch.Hint(terms, Shown(r), ("المتن", OutgoingBodyText.Extract(body))) } : r).ToList();
     }
 
     [HttpGet("{id:int}")]

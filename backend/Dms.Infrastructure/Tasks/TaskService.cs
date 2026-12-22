@@ -152,13 +152,8 @@ public sealed class TaskService(
         if (f.DueTo is { } dt) q = q.Where(t => t.DueDate <= dt.Date);
         if (f.MineOnly) q = q.Where(t => t.AssignedToUserId == current.UserId);
 
-        if (!string.IsNullOrWhiteSpace(f.Search))
-        {
-            var s = f.Search.Trim();
-            q = q.Where(t => t.Title.Contains(s)
-                          || (t.Description != null && t.Description.Contains(s))
-                          || (t.TaskNumber != null && t.TaskNumber.Contains(s)));
-        }
+        q = q.SearchText(f.Search, null,
+            new("subject", t => t.Title), new("notes", t => t.Description), new("number", t => t.TaskNumber));
 
         // ⚠️ **«متأخرة» محسوبةٌ لا مخزَّنة** — والشرط يُترجَم إلى SQL بحدَّيه: نشِطةٌ ومضى
         //    يومُها. لا يُستعمل `TaskWorkflow.IsOverdue` هنا لأن EF لا يترجم دالّةً عاديّة،

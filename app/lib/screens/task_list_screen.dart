@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/highlighted_text.dart';
 import '../core/nav_intent.dart';
 import '../core/session.dart';
 import '../core/task_providers.dart';
@@ -92,7 +93,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
               error: (e, _) => _errorBox(e),
               data: (page) => page.items.isEmpty
                   ? _emptyState(filters, session)
-                  : _list(page, unreadComments),
+                  : SearchHighlight(query: filters.search, child: _list(page, unreadComments)),
             ),
           ),
         ],
@@ -340,7 +341,7 @@ class _TaskRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                HighlightedText(
                   item.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

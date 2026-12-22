@@ -565,6 +565,8 @@ dueFrom, dueTo, isOverdue, mineOnly, search`.
 - رمزٌ يحمل «يجب التغيير» (`mcp`) ⇒ **403** بـ`{error, mustChangePassword: true}` على كلّ شيء عدا:
   `change-password` · `logout` · `me` · `refresh` · `login` · `/system/status` · `/v/*` · `/api/verify`.
 - `POST /users/{id}/reset-password` **يُنهي جلسات المستخدم القائمة**. **و403 إن كان المستخدم أوسع صلاحيةً من المُعيد أو يعمل في شركةٍ ليست له** (ADR-065).
+- 🔎 **البحث (ADR-067):** `search` في `/outgoing` · `/incoming` · `/archive/lens` · `/case-files` · `/employees` · `/tasks` موحَّد الحروف وكلُّ كلماته مطلوبة.
+  و`searchIn` في الثلاثة الأولى: `number` · `subject` · `entity` · `date` · `notes` (`body` بدلها في الصادر) — وغيرُها **400**. والردّ يحمل `matchHint` حين تكون الكلمة في حقلٍ لا يُعرض.
 - `POST /auth/login` يردّ **429** بعد 30 محاولة فاشلة من العنوان نفسه في عشر دقائق · **والاسم المجهول يُقفل (403) كالموجود** (ADR-065).
 - `POST /auth/change-password` و`/system/reset-db`: الكلمة الخاطئة تُحسب — **والخامسة 403 وتُنهي الجلسات** (ADR-065).
 - **كل نقاط الرفع تفحص المحتوى**: ملفٌّ لا يطابق امتداده، أو فيه ماكرو ⟵ **400** (ADR-065).

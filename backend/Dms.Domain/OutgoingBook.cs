@@ -22,6 +22,13 @@ public class OutgoingBook
     public string? SignatoryTitle { get; set; } // عنوان الموقّع الوظيفي
     public string BodyHtml { get; set; } = string.Empty;
 
+    /// <summary>
+    /// نصّ المتن وخلايا جداوله <b>موحَّد الحروف</b> — للبحث وحده، ولا يُعرض (ADR-067). <c>null</c> = لم يُعبَّأ بعد.
+    /// (محفوظٌ لا محسوبٌ كبقية الحقول: توحيدُ المتون أثناء البحث قيس بـ15 ثانية على 50 ألف كتاب.)
+    /// ⚠️ لا يُكتب يدوياً: <c>AppDbContext</c> يشتقّه من <see cref="BodyHtml"/> عند كل حفظ.
+    /// </summary>
+    public string? BodySearch { get; set; }
+
     /// <summary>محتوى المحرر كـ Quill Delta (JSON) — مصدر التحرير لاستعادة التنسيق بدقة تامة. (HTML للطباعة.)</summary>
     public string? BodyJson { get; set; }
 

@@ -151,8 +151,7 @@ public sealed class CaseFileService(
         RequireReadAccess();
 
         var q = db.CaseFiles.AsQueryable();
-        if (!string.IsNullOrWhiteSpace(search))
-            q = q.Where(c => c.Title.Contains(search));
+        q = q.SearchText(search, null, new SearchField<CaseFile>("subject", c => c.Title));
 
         var files = await q.OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
 

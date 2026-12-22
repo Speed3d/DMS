@@ -627,8 +627,11 @@ class OutgoingListItem {
   final int? bookTypeId;
   final String? bookTypeName;
 
+  /// مقتطفٌ من المتن حين تكون كلمة البحث فيه لا في الأعمدة المعروضة (ADR-067).
+  final String? matchHint;
+
   OutgoingListItem(this.outgoingId, this.number, this.date, this.subject,
-      this.entityName, this.status, this.amountInIqd, [this.caseFileId, this.bookTypeId, this.bookTypeName]);
+      this.entityName, this.status, this.amountInIqd, [this.caseFileId, this.bookTypeId, this.bookTypeName, this.matchHint]);
   factory OutgoingListItem.fromJson(Map<String, dynamic> j) => OutgoingListItem(
         j['outgoingId'],
         j['number'],
@@ -640,6 +643,7 @@ class OutgoingListItem {
         j['caseFileId'],
         j['outgoingBookTypeId'],
         j['outgoingBookTypeName'],
+        j['matchHint'],
       );
 }
 
@@ -1019,6 +1023,9 @@ class ArchiveLensItem {
   final int year, month;
   final String? entityName, documentTypeName, note;
 
+  /// مقتطفٌ من حقلٍ غير معروض حول كلمة البحث (ADR-067).
+  final String? matchHint;
+
   /// قد تكون **فارغة**: الإحالة متاحة في «جديد/قيد المراجعة» فقط، فكتابٌ مرّ
   /// (جديد ← مغلق ← مؤرشف) لا قسم له — وهذا واقع أغلب المؤرشف لا حالة نادرة.
   final List<String> departmentNames;
@@ -1027,7 +1034,7 @@ class ArchiveLensItem {
     required this.source, required this.id, required this.number, required this.title,
     required this.archivedAt, required this.year, required this.month,
     required this.departmentNames,
-    this.entityName, this.documentTypeName, this.note,
+    this.entityName, this.documentTypeName, this.note, this.matchHint,
   });
 
   bool get isIncoming => source == 'Incoming';
@@ -1045,6 +1052,7 @@ class ArchiveLensItem {
         departmentNames:
             j['departmentNames'] != null ? List<String>.from(j['departmentNames']) : const [],
         note: j['note'],
+        matchHint: j['matchHint'],
       );
 }
 
@@ -1425,6 +1433,9 @@ class IncomingListItem {
   /// ⚠️ **المعرّف لا العنوان**: العنوان قد يحمل موضوع كتابٍ محجوبٍ عن الناظر.
   final int? caseFileId;
 
+  /// مقتطفٌ من الملاحظات أو الكلمات المفتاحية حول كلمة البحث (ADR-067).
+  final String? matchHint;
+
   IncomingListItem({
     required this.incomingId,
     required this.incomingNumber,
@@ -1436,6 +1447,7 @@ class IncomingListItem {
     required this.departmentNames,
     required this.amountInIqd,
     this.caseFileId,
+    this.matchHint,
   });
 
   factory IncomingListItem.fromJson(Map<String, dynamic> j) => IncomingListItem(
@@ -1450,6 +1462,7 @@ class IncomingListItem {
             j['departmentNames'] != null ? List<String>.from(j['departmentNames']) : const [],
         amountInIqd: j['amountInIqd'],
         caseFileId: j['caseFileId'],
+        matchHint: j['matchHint'],
       );
 }
 
