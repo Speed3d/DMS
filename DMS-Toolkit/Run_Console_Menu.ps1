@@ -20,7 +20,7 @@ function Show-Menu {
     Write-Host "========================================================================" -ForegroundColor Cyan
     Write-Host "         🚀 القائمة التفاعلية السريعة — حزمة نشر نظام DMS             " -ForegroundColor White
     Write-Host "========================================================================" -ForegroundColor Cyan
-    Write-Host "  [0] 🔄 تصفير الحاسبة التجريبية بالكامل (00-reset-trial.ps1)" -ForegroundColor Yellow
+    Write-Host "  [0] 🔴 تصفير هذا الجهاز بالكامل — يحذف البيانات ومفاتيح الختم (00-reset-trial.ps1)" -ForegroundColor Yellow
     Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  [1] 💻 [جهاز التطوير] بناء وحزم النظام (01-dev-build-and-pack.ps1)" -ForegroundColor Blue
     Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray

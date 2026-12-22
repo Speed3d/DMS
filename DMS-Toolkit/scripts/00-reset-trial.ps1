@@ -1,102 +1,99 @@
 ﻿<#
 .SYNOPSIS
-    00-reset-trial.ps1 - تصفير الحاسبة التجريبية بالكامل وإعادتها لحالتها النظيفة.
+    00-reset-trial.ps1 - 🔴 تصفير جهازٍ عليه DMS بالكامل: يحذف البرنامج والقاعدة والمرفقات والنسخ ومفاتيح الختم.
 .DESCRIPTION
-    يقوم بحذف خدمات DmsApi و Cloudflared، وإعادة ضبط IIS، وحذف قاعدة DmsTrial، وحذف C:\DMS،
-    وإزالة شهادات النفق المحلية لتجهيز الجهاز لإعادة التجربة من الصفر 100%.
+    ⛔ **لا تشغّله على سيرفرٍ فيه عملٌ حقيقيّ.** لإزالة البرنامج مع إبقاء البيانات: «إضافة أو إزالة البرامج» ⟵ DMS.
+    ولمسح البيانات وحدها والنظام يعمل: الإعدادات ⟵ النظام ⟵ «تصفير قاعدة البيانات» (سوبر أدمن).
+    قبل الحذف يأخذ نسخةً من القاعدة والأسرار إلى C:\DMS-قبل-التصفير-<التاريخ> — **بلا المرفقات** — ولا يكمل إن فشلت.
+.PARAMETER ConfirmText
+    اسم الدومين كما هو في الإعداد — يُسأل عنه إن لم يُمرَّر.
 #>
-
+param([string]$ConfirmText = '', [string]$DbName = '')
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$Host.UI.RawUI.WindowTitle = "DMS Toolkit - 00 تصفير الحاسبة التجريبية"
+. "$PSScriptRoot\_dms-common.ps1"
+$ErrorActionPreference = 'Stop'
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) { Write-Host "🔴 شغّل PowerShell بصلاحيات المسؤول (Run as Administrator)." -ForegroundColor Red; exit 1 }
 
-Write-Host "==========================================================" -ForegroundColor Yellow
-Write-Host "  ⚠️  بدء تصفير الحاسبة التجريبية لنظام DMS وإعادتها للنظافة التامة" -ForegroundColor Yellow
-Write-Host "==========================================================" -ForegroundColor Yellow
+$dms = Get-DmsConfig 'C:\DMS'
+$master = if ($dms) { $dms.Master } else { "Server=$(Get-DmsSqlServer (Get-DmsSqlService));Database=master;Integrated Security=true;TrustServerCertificate=true" }
+# 🔴 كان الاسم مكتوباً هنا «DmsTrial» — والقاعدة الحقيقية هي التي في الإعداد.
+if ($dms) { $DbName = $dms.Database }
+$phrase = if ($dms -and $dms.Domain) { $dms.Domain } else { 'RESET' }
+$hasDb = $DbName -and [int](Invoke-DmsSql $master 'SELECT COUNT(*) FROM sys.databases WHERE name = @n' @{ n = $DbName } -Scalar)
+$count = { param($t) try { Invoke-DmsSql $master "SELECT COUNT(*) FROM $(Format-DmsName $DbName).dbo.$t" -Scalar } catch { '؟' } }
 
-$confirm = Read-Host "هل أنت متأكد من رغبتك في حذف خدمات DMS وموقع IIS وقاعدة DmsTrial؟ (اكتب y للمتابعة)"
-if ($confirm -ne 'y' -and $confirm -ne 'Y') {
-    Write-Host "تم إلغاء عملية التصفير." -ForegroundColor Gray
-    exit
+Write-Host "==========================================================" -ForegroundColor Red
+Write-Host "  🔴 تصفير هذا الجهاز — لا رجعة فيه" -ForegroundColor Red
+Write-Host "==========================================================" -ForegroundColor Red
+Write-Host "  سيُحذف نهائياً:"
+if ($hasDb) { Write-Host "   • قاعدة البيانات «$DbName»: صادر $(& $count 'OutgoingBooks') · وارد $(& $count 'IncomingBooks') · مستخدمون $(& $count 'Users')" -ForegroundColor Yellow }
+Write-Host "   • C:\DMS كلُّه: المرفقات والنسخ الاحتياطية ومفاتيح ختم الكتب" -ForegroundColor Yellow
+Write-Host "   • الخدمة والموقع ونفق هذا الدومين" -ForegroundColor Yellow
+Write-Host "  ⚠️ وبعده لا يُتحقّق من ختم أيّ كتابٍ مطبوع إلا بملفّ الأسرار المحفوظ." -ForegroundColor Yellow
+if (-not $ConfirmText) { $ConfirmText = Read-Host "`nللمتابعة اكتب «$phrase» بالضبط (وأيُّ شيءٍ آخر يلغي)" }
+if ($ConfirmText -cne $phrase) { Write-Host "أُلغي — لم يُحذف شيء." -ForegroundColor Green; exit 1 }
+
+# 0. نسخة أمان خارج C:\DMS — وفشلُها يوقف كلَّ شيء.
+$safe = "C:\DMS-قبل-التصفير-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+if ($hasDb -or $dms) {
+    Write-Host "`n[0/5] نسخة أمان (القاعدة والأسرار — بلا المرفقات)..." -ForegroundColor Cyan
+    try {
+        New-Item -ItemType Directory $safe | Out-Null
+        if ($dms) { Copy-Item 'C:\DMS\api\appsettings.Production.json' $safe }
+        if ($hasDb) {
+            $bak = "$safe\$DbName.bak"
+            Invoke-DmsSql $master "BACKUP DATABASE $(Format-DmsName $DbName) TO DISK = @f WITH INIT, COPY_ONLY, CHECKSUM" @{ f = $bak }
+            Invoke-DmsSql $master 'RESTORE VERIFYONLY FROM DISK = @f WITH CHECKSUM' @{ f = $bak }
+        }
+        icacls $safe /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' | Out-Null
+        Write-Host "  ✔ $safe" -ForegroundColor Green
+    } catch { Write-Host "🔴 تعذّرت نسخة الأمان: $($_.Exception.Message)`nلم يُحذف شيء." -ForegroundColor Red; exit 1 }
+}
+$ErrorActionPreference = 'Continue'
+
+Write-Host "`n[1/5] الخدمة..." -ForegroundColor Cyan
+if (Get-Service -Name 'DmsApi' -ErrorAction SilentlyContinue) {
+    Stop-Service DmsApi -Force -ErrorAction SilentlyContinue; Start-Sleep 2; sc.exe delete DmsApi | Out-Null
+    Write-Host '  ✔ أُزيلت DmsApi.' -ForegroundColor Green
 }
 
-# 1. إيقاف وحذف خدمة DmsApi
-Write-Host "`n[1/5] إيقاف وحذف خدمة DmsApi..." -ForegroundColor Cyan
-if (Get-Service -Name "DmsApi" -ErrorAction SilentlyContinue) {
-    Stop-Service DmsApi -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-    sc.exe delete DmsApi | Out-Null
-    Write-Host "  ✔ تم حذف خدمة DmsApi بنجاح." -ForegroundColor Green
-} else {
-    Write-Host "  ℹ خدمة DmsApi غير موجودة بالفعل." -ForegroundColor Gray
+Write-Host "`n[2/5] النفق..." -ForegroundColor Cyan
+$sysCf = 'C:\Windows\System32\config\systemprofile\.cloudflared'; $yml = "$sysCf\config.yml"
+$text = if (Test-Path $yml) { [IO.File]::ReadAllText($yml) } else { '' }
+$others = @([regex]::Matches($text, 'hostname:\s*["'']?([^"''\s]+)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne $phrase } | Select-Object -Unique)
+if ($others.Count) {
+    # خدمة النفق واحدةٌ لكل جهاز — حذفُها كان يُسقط أيَّ دومينٍ آخر عليه.
+    Write-Host "  ℹ النفق يخدم أيضاً: $($others -join ' · ') — بقي كما هو." -ForegroundColor Yellow
+} elseif (Get-Service -Name 'Cloudflared' -ErrorAction SilentlyContinue) {
+    Stop-Service Cloudflared -Force -ErrorAction SilentlyContinue; Start-Sleep 2; sc.exe delete Cloudflared | Out-Null
+    if (Test-Path $sysCf) { Remove-Item -LiteralPath $sysCf -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host '  ✔ أُزيل نفق هذا الدومين.' -ForegroundColor Green
 }
 
-# 2. إيقاف وحذف خدمة Cloudflared
-Write-Host "`n[2/5] إيقاف وحذف خدمة Cloudflared..." -ForegroundColor Cyan
-if (Get-Service -Name "Cloudflared" -ErrorAction SilentlyContinue) {
-    Stop-Service Cloudflared -Force -ErrorAction SilentlyContinue
-    Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 2
-    sc.exe delete Cloudflared | Out-Null
-    Write-Host "  ✔ تم حذف خدمة Cloudflared بنجاح." -ForegroundColor Green
-} else {
-    Write-Host "  ℹ خدمة Cloudflared غير موجودة بالفعل." -ForegroundColor Gray
-}
-
-# 3. إعادة ضبط IIS
-Write-Host "`n[3/5] إعادة ضبط مواقع IIS..." -ForegroundColor Cyan
+Write-Host "`n[3/5] الموقع والجدار الناريّ..." -ForegroundColor Cyan
 try {
     Import-Module WebAdministration -ErrorAction Stop
-    if (Get-Website -Name "DmsApp" -ErrorAction SilentlyContinue) {
-        Stop-Website -Name "DmsApp" -ErrorAction SilentlyContinue
-        Remove-Website -Name "DmsApp" -ErrorAction SilentlyContinue
-        Write-Host "  ✔ تم حذف موقع DmsApp من IIS." -ForegroundColor Green
-    }
-    
-    if (Get-Website -Name "Default Web Site" -ErrorAction SilentlyContinue) {
-        Set-ItemProperty "IIS:\Sites\Default Web Site" -Name serverAutoStart -Value $true -ErrorAction SilentlyContinue
-        Start-Website -Name "Default Web Site" -ErrorAction SilentlyContinue
-        Write-Host "  ✔ تم استعادة وتشغيل Default Web Site وضبط الإقلاع التلقائي." -ForegroundColor Green
-    }
-} catch {
-    Write-Host "  ⚠️ تعذر استيراد وحدة WebAdministration أو فحص IIS: $($_.Exception.Message)" -ForegroundColor DarkYellow
+    if (Get-Website -Name 'DmsApp' -ErrorAction SilentlyContinue) { Remove-Website -Name 'DmsApp'; Write-Host '  ✔ أُزيل DmsApp.' -ForegroundColor Green }
+} catch { Write-Host "  ⚠️ IIS: $($_.Exception.Message)" -ForegroundColor DarkYellow }
+Get-NetFirewallRule -Name 'DMS-LAN-HTTPS' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+
+Write-Host "`n[4/5] قاعدة البيانات..." -ForegroundColor Cyan
+if ($hasDb) {
+    try {
+        $n = Format-DmsName $DbName; [System.Data.SqlClient.SqlConnection]::ClearAllPools()
+        Invoke-DmsSql $master "ALTER DATABASE $n SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE $n"
+        Write-Host "  ✔ حُذفت «$DbName»." -ForegroundColor Green
+    } catch { Write-Host "  🔴 $($_.Exception.Message)" -ForegroundColor Red }
 }
 
-# 4. حذف قاعدة البيانات التجريبية DmsTrial
-Write-Host "`n[4/5] حذف قاعدة البيانات DmsTrial في SQL Server..." -ForegroundColor Cyan
-try {
-    $sqlSvc = Get-Service | Where-Object { $_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*' } | Select-Object -First 1
-    $dbSrv = if ($sqlSvc -and $sqlSvc.Name -ne 'MSSQLSERVER') { ".\" + $sqlSvc.Name.Split('$')[1] } else { "." }
-    $dropSql = "IF EXISTS (SELECT name FROM sys.databases WHERE name = 'DmsTrial') BEGIN ALTER DATABASE DmsTrial SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE DmsTrial; END"
-    sqlcmd -S $dbSrv -C -Q $dropSql -b
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "  ✔ تم حذف قاعدة البيانات DmsTrial إن وجدت على ($dbSrv) بنجاح." -ForegroundColor Green
-    } else {
-        Write-Host "  ⚠️ فشل أمر sqlcmd، تحقق من تشغيل خدمة SQL Server." -ForegroundColor DarkYellow
-    }
-} catch {
-    Write-Host "  ⚠️ حدث خطأ أثناء تشغيل sqlcmd: $($_.Exception.Message)" -ForegroundColor Red
-}
+Write-Host "`n[5/5] المجلد C:\DMS..." -ForegroundColor Cyan
+if (Test-Path 'C:\DMS') { Remove-Item -LiteralPath 'C:\DMS' -Recurse -Force -ErrorAction SilentlyContinue }
+if (Test-Path 'C:\DMS') { Write-Host '  ⚠️ بقيت ملفاتٌ مستعملة — أعد تشغيل الجهاز واحذف C:\DMS.' -ForegroundColor DarkYellow } else { Write-Host '  ✔ حُذف.' -ForegroundColor Green }
+# أثرُ Setup.exe في «البرامج» وقائمة «ابدأ»
+Remove-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7E0B6E51-5D0C-4E0C-9A55-0D4D5A1C0730}_is1' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\DMS" -Recurse -Force -ErrorAction SilentlyContinue
 
-# 5. حذف مجلد النظام C:\DMS وتنظيف النفق المحلي
-Write-Host "`n[5/5] حذف مجلد C:\DMS وتنظيف إعدادات النفق..." -ForegroundColor Cyan
-if (Test-Path "C:\DMS") {
-    Remove-Item -Path "C:\DMS" -Recurse -Force -ErrorAction SilentlyContinue
-    if (-not (Test-Path "C:\DMS")) {
-        Write-Host "  ✔ تم حذف المجلد C:\DMS بالكامل." -ForegroundColor Green
-    } else {
-        Write-Host "  ⚠️ بعض الملفات في C:\DMS قيد الاستخدام، أغلق البرامج وأعد تشغيل السكربت." -ForegroundColor DarkYellow
-    }
-} else {
-    Write-Host "  ℹ المجلد C:\DMS غير موجود." -ForegroundColor Gray
-}
-
-# تنظيف إعدادات النفق لـ SYSTEM
-$sysCf = "C:\Windows\System32\config\systemprofile\.cloudflared"
-if (Test-Path $sysCf) {
-    Remove-Item -Path $sysCf -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "  ✔ تم تنظيف مجلد نفق SYSTEM." -ForegroundColor Green
-}
-
-Write-Host "`n==========================================================" -ForegroundColor Green
-Write-Host "  ✅ اكتملت عملية التصفير بنجاح! الحاسبة نظيفة وجاهزة تماماً." -ForegroundColor Green
-Write-Host "==========================================================" -ForegroundColor Green
+Write-Host "`n✅ الجهاز نظيف. للتثبيت من جديد: DMS-Setup-<الإصدار>.exe" -ForegroundColor Green
+if (Test-Path $safe) { Write-Host "📦 نسخة الأمان: $safe — انقلها خارج الجهاز أو احذفها حين تتأكّد." -ForegroundColor Cyan }
+exit 0
