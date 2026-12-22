@@ -145,7 +145,7 @@ public sealed class ProfileService(
         if (await FindLinkAsync(ct) is null && current.IsSuperAdmin)
         {
             var user = await SuperAdminAsync(ct);
-            var extension = EmployeePhotoRules.Validate(fileName, content.Length);
+            var extension = EmployeePhotoRules.Validate(fileName, content);
             var previous = user.PhotoBlobKey;
             user.PhotoBlobKey = await storage.SaveAsync(EmployeePhotoRules.UserBlobKey(user.UserId, extension), content, ct);
             audit.Add("SetOwnPhoto", nameof(User), user.UserId.ToString(), null, null);
@@ -158,7 +158,7 @@ public sealed class ProfileService(
         var link = await RequireLinkAsync(ct);
         var emp = link.Employee ?? throw new NotFoundException("بطاقتك غير موجودة.");
 
-        var ext = EmployeePhotoRules.Validate(fileName, content.Length);
+        var ext = EmployeePhotoRules.Validate(fileName, content);
 
         var old = emp.PhotoBlobKey;
         emp.PhotoBlobKey = await storage.SaveAsync(

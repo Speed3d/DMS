@@ -210,6 +210,18 @@ try {
     Write-Host "  ⚠️ تعذر الوصول عبر الدومين الخارجي حالياً: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
+# 🔐 قفل مجلدات C:\DMS (ADR-065) — مرّةً واحدة: إن كانت مقفلة فلا شيء يتغيّر. وفشلُه لا يُفشل التحديث (يتراجع وحده).
+$lockScript = Join-Path $PSScriptRoot "11-trial-secure-folders.ps1"
+if (Test-Path $lockScript) {
+    $lockState = powershell -NoProfile -ExecutionPolicy Bypass -File $lockScript -Action Status | Select-Object -Last 1
+    if ($lockState -match 'ACL=secured') { Write-Host "  ✔ مجلدات C:\DMS مقفلة." -ForegroundColor Green }
+    else {
+        Write-Host "`n🔐 مجلدات C:\DMS مكشوفة لحسابات هذا الجهاز — جاري قفلها..." -ForegroundColor Yellow
+        powershell -NoProfile -ExecutionPolicy Bypass -File $lockScript -Action Apply
+        if ($LASTEXITCODE -ne 0) { Write-Host "  ⚠️ لم يكتمل القفل وعادت الصلاحيات كما كانت. التحديث نفسه سليم — أرسل الرسالة أعلاه للمراجعة." -ForegroundColor Yellow }
+    }
+} else { Write-Host "  ⚠️ 11-trial-secure-folders.ps1 غير موجود بجوار هذا السكربت — المجلدات لم تُفحص." -ForegroundColor Yellow }
+
 Write-Host "`n==========================================================" -ForegroundColor Green
 Write-Host "  ✅ اكتمل تحديث النظام بنجاح: ($oldVersion  --->  $newVersion)" -ForegroundColor Green
 Write-Host "  📦 نسخة التراجع المحفوظة: $rollbackDir" -ForegroundColor Cyan

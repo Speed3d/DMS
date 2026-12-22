@@ -16,6 +16,21 @@ public static class PasswordChangeGate
 {
     public const int MinLength = 8;
 
+    /// <summary>حدّ BCrypt: ما بعد 72 بايتاً <b>يُهمل صامتاً</b> — والحرف العربي بايتان.</summary>
+    public const int MaxBytes = 72;
+
+    /// <summary>
+    /// حدّا الكلمة الجديدة — <b>موضعٌ واحد</b> للإنشاء وإعادة التعيين والتغيير (ADR-065).
+    /// ⚠️ لا يُفحص به الدخول: مَن كلمتُه أطول من قبلُ يبقى يدخل بها.
+    /// </summary>
+    public static void EnsureLength(string? next, string label = "كلمة المرور")
+    {
+        if (string.IsNullOrWhiteSpace(next) || next.Length < MinLength)
+            throw new ValidationException($"{label} يجب ألا تقل عن {MinLength} أحرف.");
+        if (System.Text.Encoding.UTF8.GetByteCount(next) > MaxBytes)
+            throw new ValidationException($"{label} طويلة جداً — الحد الأعلى 72 حرفاً إنجليزياً أو 36 حرفاً عربياً.");
+    }
+
     // ما يمرّ برمزٍ يحمل «يجب التغيير»: التغيير نفسه · الخروج · بياناتُ الجلسة · حالة النظام.
     private static readonly string[] Allowed =
     [
@@ -42,8 +57,7 @@ public static class PasswordChangeGate
     /// <summary>يتحقّق من الكلمة الجديدة — ويرمي برسالةٍ عربية.</summary>
     public static void ValidateNew(string? current, string? next)
     {
-        if (string.IsNullOrWhiteSpace(next) || next.Length < MinLength)
-            throw new ValidationException($"كلمة المرور الجديدة يجب ألا تقل عن {MinLength} أحرف.");
+        EnsureLength(next, "كلمة المرور الجديدة");
         if (string.Equals(current, next, StringComparison.Ordinal))
             throw new ValidationException("كلمة المرور الجديدة يجب أن تختلف عن الحالية.");
     }

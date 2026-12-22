@@ -34,6 +34,8 @@ function Show-Menu {
     Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  [9] 🚀 [تحديث إصدار] تحديث نسخة مرفوعة بأمان (09-trial-update-release.ps1)" -ForegroundColor Green
     Write-Host "  [10] 🔐 [تحديث النفق] تحديث cloudflared بأمان (10-trial-cloudflared-update.ps1)" -ForegroundColor Green
+    Write-Host "  [11] 🔒 [أمان] حالة قفل مجلدات C:\DMS (11-trial-secure-folders.ps1)" -ForegroundColor Green
+    Write-Host "  [12] 🔒 [أمان] قفل مجلدات C:\DMS الآن (يتراجع وحده إن تعطّل شيء)" -ForegroundColor Green
     Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  [H] 🌐 فتح الكتالوج الرسومي في المتصفح (DMS_Deploy_Wizard.html)" -ForegroundColor Magenta
     Write-Host "  [Q] 🚪 خروج" -ForegroundColor Gray
@@ -57,6 +59,8 @@ do {
         "8" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\08-trial-verify-final.ps1" }
         "9" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\09-trial-update-release.ps1" }
         "10" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\10-trial-cloudflared-update.ps1" }
+        "11" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\11-trial-secure-folders.ps1" -Action Status }
+        "12" { powershell -ExecutionPolicy Bypass -File "$scriptsDir\11-trial-secure-folders.ps1" -Action Apply }
         "H" { Start-Process "$PSScriptRoot\DMS_Deploy_Wizard.html" }
         "Q" { break }
         default { Write-Host "خيار غير صالح! اضغط Enter..." -ForegroundColor Red }

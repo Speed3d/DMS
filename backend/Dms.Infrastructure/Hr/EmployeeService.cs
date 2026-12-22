@@ -315,7 +315,7 @@ public sealed class EmployeeService(
 
         // ⚠️ القاعدة في `EmployeePhotoRules` لا هنا: للصورة **مساران** بعد ADR-035
         //    (شؤون الموظفين من البطاقة، وصاحبُها من بروفايله) — ونسخُها يجعلهما يفترقان.
-        var ext = EmployeePhotoRules.Validate(fileName, content.Length);
+        var ext = EmployeePhotoRules.Validate(fileName, content);
 
         var old = emp.PhotoBlobKey;
         emp.PhotoBlobKey = await storage.SaveAsync(EmployeePhotoRules.BlobKey(employeeId, ext), content, ct);

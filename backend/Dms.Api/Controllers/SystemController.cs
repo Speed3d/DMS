@@ -20,7 +20,7 @@ public class SystemController(
     ISystemControl system,
     IAuditService audit,
     ICurrentUser current,
-    IPasswordHasher hasher,
+    IAuthService auth,
     AppPaths paths) : ControllerBase
 {
     /// <summary>
@@ -204,8 +204,8 @@ public class SystemController(
 
         // Hint: نرمي ValidationException (400) عند خطأ كلمة المرور بدلاً من Unauthorized (401)
         //       لئلا يظنّ عميل الواجهة أن جلسة JWT انتهت فيُخرج السوبر أدمن من الشاشة قبل أن يصحّح الكلمة.
-        if (!hasher.Verify(req.Password, superUser.PasswordHash))
-            throw new ValidationException("كلمة مرور السوبر أدمن غير صحيحة.");
+        // 🔐 والخطأ يُحسب ضمن المحاولات الخمس كخطأ الدخول (ADR-065).
+        await auth.ConfirmPasswordAsync(superAdminId, req.Password, "كلمة مرور السوبر أدمن غير صحيحة.", ct);
 
         var none = CancellationToken.None;
         var strategy = db.Database.CreateExecutionStrategy();

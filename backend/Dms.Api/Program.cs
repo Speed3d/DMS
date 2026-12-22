@@ -197,6 +197,15 @@ var app = builder.Build();
 // ⚠️ **أوّل الأنابيب لا وسطه**: كل ما بعده (حدُّ الطلبات · التدقيق · إعادة توجيه HTTPS)
 //    يقرأ العنوان والمخطَّط، فقراءتُهما بعد أن استُهلكا لا تُصلح شيئاً.
 app.UseForwardedHeaders();
+// 🔐 ترويسات الأمان على كل ردّ (ADR-065): المتصفّح لا يخمّن نوع الملف، ولا يُضمَّن الردّ في موقعٍ آخر،
+//    ولا يتسرّب رابط صفحة التحقق `/v/…` (وهو مفتاحٌ بنفسه) إلى موقعٍ يُنقر منها.
+app.Use((ctx, next) =>
+{
+    ctx.Response.Headers.XContentTypeOptions = "nosniff";
+    ctx.Response.Headers.XFrameOptions = "SAMEORIGIN";
+    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    return next(ctx);
+});
 app.UseMiddleware<ExceptionMiddleware>();
 // يجب أن يسبق المصادقة: يرفض الطلبات بـ 503 أثناء الصيانة (الاستعادة) قبل لمس قاعدة البيانات.
 app.UseMiddleware<MaintenanceMiddleware>();

@@ -50,8 +50,7 @@ public sealed class UserService(
     {
         EnsureCanManage(input.Role);
         if (string.IsNullOrWhiteSpace(input.Username)) throw new ValidationException("اسم المستخدم مطلوب.");
-        if (string.IsNullOrWhiteSpace(input.Password) || input.Password.Length < 8)
-            throw new ValidationException("كلمة المرور يجب ألا تقل عن 8 أحرف.");
+        PasswordChangeGate.EnsureLength(input.Password);
         if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Username == input.Username, ct))
             throw new ConflictException("اسم المستخدم مستخدم بالفعل.");
 
@@ -138,13 +137,13 @@ public sealed class UserService(
 
     public async Task ResetPasswordAsync(int id, string newPassword, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8)
-            throw new ValidationException("كلمة المرور يجب ألا تقل عن 8 أحرف.");
+        PasswordChangeGate.EnsureLength(newPassword);
         // العزل يفرضه الفلتر العام (fail-closed): مستخدم خارج النطاق يعود null ⇒ NotFound.
-        var user = await db.Users.FirstOrDefaultAsync(u => u.UserId == id, ct)
+        var user = await db.Users.Include(u => u.AssignedCompanies).FirstOrDefaultAsync(u => u.UserId == id, ct)
                    ?? throw new NotFoundException("المستخدم غير موجود.");
 
         EnsureCanManage(user.Role);
+        await EnsureCanTakeOverAsync(user, ct);
 
         user.PasswordHash = hasher.Hash(newPassword);
         user.MustChangePassword = true;
@@ -158,6 +157,18 @@ public sealed class UserService(
         var now = DateTime.UtcNow;
         await db.RefreshTokens.Where(t => t.UserId == id && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+    }
+
+    /// <summary>🔐 الدور وحده لا يكفي: مَن يعيد التعيين يستطيع الدخول بالحساب (<see cref="PasswordResetRules"/>).</summary>
+    private async Task EnsureCanTakeOverAsync(User target, CancellationToken ct)
+    {
+        if (current.IsSuperAdmin) return;
+        var role = current.Role ?? throw new ForbiddenException("غير مصرّح.");
+        // ⚠️ **من القاعدة لا من الرمز**: صلاحيةٌ سُحبت من المدير تبقى في رمزه حتى يتجدّد.
+        var mine = await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => u.UserId == current.UserId).SelectMany(u => u.AssignedCompanies).ToListAsync(ct);
+        if (PasswordResetRules.Blocker(role, mine, target.AssignedCompanies) is { } why)
+            throw new ForbiddenException(why);
     }
 
     private void EnsureCanManage(UserRole targetRole)

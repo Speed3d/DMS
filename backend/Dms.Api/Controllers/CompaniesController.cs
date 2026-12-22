@@ -155,11 +155,14 @@ public sealed class CompaniesController(
         if (file.Length > 2 * 1024 * 1024)
             throw new ValidationException("حجم الصورة يجب ألا يتجاوز 2 ميغابايت.");
 
+        // ⚠️ الفحص **قبل** حذف الشعار القديم — وإلا ضاع القديم والجديد مرفوض (ADR-065).
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, ct);
+        FileContentRules.EnsurePngOrJpeg(ms.ToArray());
+
         if (!string.IsNullOrEmpty(c.LogoImageKey))
             await storage.DeleteAsync(c.LogoImageKey, ct);
 
-        using var ms = new MemoryStream();
-        await file.CopyToAsync(ms, ct);
         var key = await storage.SaveAsync($"company_{id}_logo_{Guid.NewGuid():N}.img", ms.ToArray(), ct);
 
         c.LogoImageKey = key;

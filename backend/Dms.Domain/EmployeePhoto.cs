@@ -31,6 +31,14 @@ public static class EmployeePhotoRules
     /// </summary>
     public static bool CanChangeOwn(bool hasEmployeeCard, bool isSuperAdmin) => hasEmployeeCard || isSuperAdmin;
 
+    /// <summary>الحجم والصيغة <b>والمحتوى الفعليّ</b> (ADR-065) — وهو ما يناديه مسارا الرفع.</summary>
+    public static string Validate(string fileName, byte[] content)
+    {
+        var ext = Validate(fileName, content.Length);
+        FileContentRules.EnsurePngOrJpeg(content);
+        return ext;
+    }
+
     /// <summary>
     /// يتحقّق من الحجم والصيغة، ويُعيد **الامتداد المُطبَّع** لبناء مفتاح التخزين.
     /// </summary>

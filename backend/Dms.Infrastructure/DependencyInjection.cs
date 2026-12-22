@@ -42,6 +42,9 @@ public static class DependencyInjection
         services.AddScoped<IPublicBookVerifier, PublicBookVerifier>();   // صفحة الهاتف العامّة وشاشة التحقق داخل النظام (ADR-061)
         services.AddScoped<INumberingService, NumberingService>();
         services.AddScoped<IAuthService, AuthService>();
+        // 🔐 singleton: عدّادُ المحاولات يعيش بين الطلبات (ADR-065).
+        services.AddSingleton(_ => new LoginGuard(
+            int.TryParse(config["Security:LoginFailuresPerAddress"], out var n) && n > 0 ? n : LoginGuard.DefaultMaxFailures));
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IDelegationService, DelegationService>();
         services.AddScoped<IOutgoingService, OutgoingService>();

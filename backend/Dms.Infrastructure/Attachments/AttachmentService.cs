@@ -43,6 +43,7 @@ public sealed class AttachmentService(
         var ext = Path.GetExtension(fileName).ToLowerInvariant();
         if (!Allowed.Contains(ext))
             throw new ValidationException("صيغة الملف غير مسموحة (PDF/JPG/PNG/DOCX/XLSX/ZIP/DWG).");
+        FileContentRules.EnsureAttachment(fileName, content);   // المحتوى لا الاسم وحده (ADR-065)
 
         var key = await storage.SaveAsync($"att-{ownerType}-{ownerId}-{Path.GetFileName(fileName)}", content, ct);
         var att = new Attachment

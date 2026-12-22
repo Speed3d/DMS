@@ -1060,6 +1060,47 @@ if ($lastSnap) {
     </div>
   </div>
 
+  <!-- PHASE 11: SECURE FOLDERS -->
+  <div class="phase-card machine-update" data-machine="update">
+    <div class="phase-header">
+      <div class="phase-header-info">
+        <div class="phase-num" style="color: var(--accent-success);">11</div>
+        <div>
+          <div class="phase-title-text">قفل مجلدات السيرفر <code>C:\DMS</code></div>
+          <div class="phase-sub">مرّةً واحدة — والمرحلة 09 تشغّله تلقائياً إن وجدت المجلدات مكشوفة. وعند التثبيت من الصفر: بعد المرحلة 08</div>
+        </div>
+      </div>
+      <div class="phase-badges">
+        <span class="badge badge-trial">🧪 حاسبة التجربة</span>
+        <span class="badge badge-update">🔒 أمان</span>
+        <label class="chk-done"><input type="checkbox" class="step-chk"> اكتملت</label>
+      </div>
+    </div>
+    <div class="phase-body">
+      <div class="runner-box" style="border-color: var(--accent-success);">
+        <div class="runner-details">
+          <div class="runner-title" style="color: var(--accent-success);">🧪 [على حاسبة التجربة، PowerShell كمسؤول]: القفل (وللفحص وحده: <code>-Action Status</code>):</div>
+          <div class="runner-cmd">powershell -ExecutionPolicy Bypass -File <span class="dyn-drive">D:\</span>DMS-Toolkit\scripts\11-trial-secure-folders.ps1 -Action Apply</div>
+        </div>
+        <button class="btn btn-primary" style="background: var(--accent-success); border-color: var(--accent-success);" onclick="copyText('powershell -ExecutionPolicy Bypass -File ' + getVal('cfgDrive') + 'DMS-Toolkit\\scripts\\11-trial-secure-folders.ps1 -Action Apply')">نسخ أمر القفل</button>
+      </div>
+      <div class="grid-2">
+        <div class="guard-box">
+          <div class="guard-title">🎯 لماذا وماذا يفعل:</div>
+          • الخدمة تعمل بأعلى صلاحية، والمجلد مفتوحٌ للتعديل من أيّ حسابٍ على الجهاز، <strong>ونسخ التراجع فيها أسرار الإنتاج</strong>.<br>
+          • بعد القفل: النظام والمديرون وحدهم، ومحرّك SQL يكتب نسخه، وملفات الموقع للقراءة.<br>
+          • يفحص الخدمة والموقع وكتابة SQL — <strong>وعند أيّ عطلٍ يتراجع وحده</strong>.
+        </div>
+        <div class="error-box">
+          <div class="error-title">⚠️ بعده:</div>
+          • تصفّح <code>C:\DMS</code> يطلب صلاحية المسؤول — وهذا هو المقصود.<br>
+          • خذ نسخةً احتياطية واحدة من شاشة النسخ للاطمئنان.<br>
+          • للتراجع في أيّ وقت: <code>-Action Undo</code>.
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div>
 
 <script>

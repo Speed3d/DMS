@@ -20,7 +20,12 @@ public sealed record AuthResult(
 
 public interface IAuthService
 {
-    Task<AuthResult> LoginAsync(string username, string password, CancellationToken ct = default);
+    Task<AuthResult> LoginAsync(string username, string password, string? clientAddress, CancellationToken ct = default);
+
+    /// <summary>
+    /// يؤكّد كلمة مرور مستخدمٍ <b>داخلٍ أصلاً</b> — والخطأ يُحسب كخطأ الدخول (ADR-065).
+    /// </summary>
+    Task ConfirmPasswordAsync(int userId, string password, string wrongMessage, CancellationToken ct = default);
     Task<AuthResult> RefreshAsync(string refreshToken, CancellationToken ct = default);
     Task LogoutAsync(string refreshToken, CancellationToken ct = default);
     /// <summary>يغيّر الكلمة ويعيد <b>رمزاً جديداً</b> — بلا علامة «يجب التغيير» (G19).</summary>
@@ -32,31 +37,51 @@ public sealed class AuthService(
     IPasswordHasher hasher,
     IJwtTokenService tokens,
     IAuditService audit,
-    ISystemControl system) : IAuthService
+    ISystemControl system,
+    LoginGuard guard) : IAuthService
 {
-    private const int MaxFailed = 5;
-    private static readonly TimeSpan LockDuration = TimeSpan.FromMinutes(15);
+    public async Task<AuthResult> LoginAsync(
+        string username, string password, string? clientAddress, CancellationToken ct = default)
+    {
+        // 🔐 الحجز **قبل** فحص الكلمة (ADR-065) — والناجحة تُردّ فلا تُحسب على مكتبٍ كلُّه بعنوانٍ واحد.
+        if (!guard.TryReserve(clientAddress))
+            throw new TooManyRequestsException("محاولات دخولٍ فاشلة كثيرة من هذا الاتصال. انتظر عشر دقائق ثم حاول.");
 
-    public async Task<AuthResult> LoginAsync(string username, string password, CancellationToken ct = default)
+        var failed = false;
+        try
+        {
+            return await SignInAsync(username, password, () => failed = true, ct);
+        }
+        finally { guard.Release(clientAddress, failed); }
+    }
+
+    private async Task<AuthResult> SignInAsync(
+        string username, string password, Action markFailed, CancellationToken ct)
     {
         var user = await db.Users.Include(u => u.AssignedCompanies).FirstOrDefaultAsync(u => u.Username == username, ct);
         if (user is null || !user.IsActive)
-            throw new ValidationException("اسم المستخدم أو كلمة المرور غير صحيحة.");
+        {
+            // 🔐 **الاسم المجهول والمعطَّل يُعاملان كالموجود**: القفل نفسه والرسالة نفسها **والزمن نفسه** —
+            //    وإلا عرف المهاجم أيُّ الأسماء حقيقيّ من الفرق وحده.
+            markFailed();
+            if (guard.UnknownLockedUntil(username) is { } decoy)
+                throw new ForbiddenException(LoginLockout.Message(decoy));
+            hasher.VerifyNothing(password);
+            guard.UnknownFailed(username);
+            throw new ValidationException(LoginLockout.WrongCredentials);
+        }
 
-        if (user.LockedUntil is not null && user.LockedUntil > DateTime.UtcNow)
-            throw new ForbiddenException($"الحساب مقفل مؤقتاً حتى {user.LockedUntil:HH:mm}. حاول لاحقاً.");
+        if (LoginLockout.IsLocked(user.LockedUntil, DateTime.UtcNow))
+        {
+            markFailed();
+            throw new ForbiddenException(LoginLockout.Message(user.LockedUntil!.Value));
+        }
 
         if (!hasher.Verify(password, user.PasswordHash))
         {
-            user.FailedLoginCount++;
-            if (user.FailedLoginCount >= MaxFailed)
-            {
-                user.LockedUntil = DateTime.UtcNow.Add(LockDuration);
-                user.FailedLoginCount = 0;
-                audit.Add("LoginLocked", nameof(User), user.UserId.ToString(), "قفل بعد محاولات فاشلة", user.CompanyId);
-            }
-            await db.SaveChangesAsync(ct);
-            throw new ValidationException("اسم المستخدم أو كلمة المرور غير صحيحة.");
+            markFailed();
+            await RegisterFailureAsync(user, ct);
+            throw new ValidationException(LoginLockout.WrongCredentials);
         }
 
         // ⏸️ **النظام موقوف (ADR-050) — والفحص بعد كلمة المرور لا قبلها** (`SystemAccess.RejectsSignIn`):
@@ -67,8 +92,7 @@ public sealed class AuthService(
             throw new ServiceUnavailableException(lockdown.Message ?? SystemAccess.DefaultLockdownMessage);
 
         // نجاح: تصفير العدادات + إصدار الرموز
-        user.FailedLoginCount = 0;
-        user.LockedUntil = null;
+        await ClearFailuresAsync(user.UserId, ct);
         var result = await IssueAsync(user, ct);
         audit.Add("Login", nameof(User), user.UserId.ToString(), null, user.CompanyId);
         await db.SaveChangesAsync(ct);
@@ -117,8 +141,7 @@ public sealed class AuthService(
         var user = await db.Users.Include(u => u.AssignedCompanies)
                        .FirstOrDefaultAsync(u => u.UserId == userId, ct)
                    ?? throw new NotFoundException("المستخدم غير موجود.");
-        if (!hasher.Verify(currentPassword, user.PasswordHash))
-            throw new ValidationException("كلمة المرور الحالية غير صحيحة.");
+        await EnsurePasswordAsync(user, currentPassword, "كلمة المرور الحالية غير صحيحة.", ct);
 
         user.PasswordHash = hasher.Hash(newPassword);
         user.MustChangePassword = false;
@@ -138,6 +161,72 @@ public sealed class AuthService(
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
         return result;
     }
+
+    public async Task ConfirmPasswordAsync(int userId, string password, string wrongMessage, CancellationToken ct = default)
+    {
+        var user = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.UserId == userId && u.IsActive, ct)
+                   ?? throw new NotFoundException("المستخدم غير موجود.");
+        await EnsurePasswordAsync(user, password, wrongMessage, ct);
+    }
+
+    /// <summary>
+    /// 🔴 كان التخمين هنا <b>بلا حدّ</b>: مَن وجد جلسةً مفتوحة يجرّب «الكلمة الحالية» ما شاء (ADR-065).
+    /// الآن تُحسب ضمن المحاولات الخمس نفسها، <b>وعند الحدّ تُنهى الجلسات كلُّها</b>.
+    /// </summary>
+    private async Task EnsurePasswordAsync(User user, string password, string wrongMessage, CancellationToken ct)
+    {
+        if (LoginLockout.IsLocked(user.LockedUntil, DateTime.UtcNow))
+            throw new ForbiddenException(LoginLockout.Message(user.LockedUntil!.Value));
+
+        if (hasher.Verify(password, user.PasswordHash))
+        {
+            await ClearFailuresAsync(user.UserId, ct);
+            return;
+        }
+
+        if (await RegisterFailureAsync(user, ct) is not { } until)
+            throw new ValidationException(wrongMessage);
+
+        var now = DateTime.UtcNow;
+        await db.RefreshTokens.Where(t => t.UserId == user.UserId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        throw new ForbiddenException(LoginLockout.Message(until));
+    }
+
+    /// <summary>يعدّ محاولةً فاشلة، ويعيد لحظة انتهاء القفل إن أقفلت الحساب.</summary>
+    /// <remarks>
+    /// 🔴 <b>أمرٌ واحد في القاعدة لا قراءةٌ ثم كتابة</b>: خمسون محاولةً متزامنة كانت تقرأ كلُّها «0»
+    /// وتكتب «1» — فتُحسب محاولةً واحدة ولا يُقفل الحساب.
+    /// </remarks>
+    private async Task<DateTime?> RegisterFailureAsync(User user, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        DateTime? until = now + LoginLockout.Duration;
+        await db.Users.IgnoreQueryFilters().Where(u => u.UserId == user.UserId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.LockedUntil, u => u.FailedLoginCount + 1 >= LoginLockout.MaxFailed ? until : u.LockedUntil)
+                .SetProperty(u => u.FailedLoginCount, u => u.FailedLoginCount + 1 >= LoginLockout.MaxFailed ? 0 : u.FailedLoginCount + 1), ct);
+
+        var stored = await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => u.UserId == user.UserId).Select(u => u.LockedUntil).FirstOrDefaultAsync(ct);
+        if (!LoginLockout.IsLocked(stored, now)) return null;
+
+        // السطر يكتبه مَن أقفل وحده — لا كلُّ محاولةٍ متزامنةٍ وصلت بعده.
+        if (stored == until)
+        {
+            audit.Add("LoginLocked", nameof(User), user.UserId.ToString(), "قفل بعد محاولات فاشلة", user.CompanyId);
+            await db.SaveChangesAsync(ct);
+        }
+        return stored;
+    }
+
+    // ⚠️ بأمرٍ مباشر: الكيان المقروء قد يحمل «0» قديمة فلا يكتبها EF فوق عدٍّ زاد بعده.
+    private Task ClearFailuresAsync(int userId, CancellationToken ct)
+        => db.Users.IgnoreQueryFilters()
+            .Where(u => u.UserId == userId && (u.FailedLoginCount != 0 || u.LockedUntil != null))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.FailedLoginCount, 0)
+                .SetProperty(u => u.LockedUntil, (DateTime?)null), ct);
 
     private async Task<AuthResult> IssueAsync(User user, CancellationToken ct)
     {

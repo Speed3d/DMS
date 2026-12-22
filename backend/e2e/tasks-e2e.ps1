@@ -195,7 +195,7 @@ $r=(Api POST "/tasks/$id1/comment" @{text='تعليق اختباري على ال
 if($r.S -eq 200 -and $r.B.updateType -eq 'Comment'){ Ok "والتعليق يُضاف كقيدٍ في السجلّ" } else { Bad "ردّ $($r.S)" }
 
 Write-Host "`n=== المرفقات: قاعدة الرؤية نفسها لا نسخةٌ منها ===" -ForegroundColor Cyan
-$tmp=[IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($tmp,'task attachment test')
+$tmp=[IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($tmp,'%PDF-1.4 task attachment test')
 $boundary=[Guid]::NewGuid().ToString()
 function UploadFile($taskId,$tok){
   $fileBytes=[IO.File]::ReadAllBytes($tmp)

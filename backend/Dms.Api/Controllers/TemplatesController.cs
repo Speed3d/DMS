@@ -122,6 +122,7 @@ public sealed class TemplatesController(
 
         using var ms = new MemoryStream();
         await file.CopyToAsync(ms, ct);
+        FileContentRules.EnsurePngOrJpeg(ms.ToArray());   // ما يدّعيه المتصفّح لا يكفي (ADR-065)
         var key = await storage.SaveAsync($"tpl-{id}-{kind}{Path.GetExtension(file.FileName)}", ms.ToArray(), ct);
 
         switch (kind.ToLowerInvariant())
