@@ -42,7 +42,8 @@ public interface IBackupService
     /// يستعيد قاعدة البيانات والملفات من نسخة احتياطية. عملية تدميرية — تتطلب تأكيداً صريحاً.
     /// Hint: تأخذ نسخة أمان أولاً، ثم تدخل وضع الصيانة، فتستبدل القاعدة والملفات بالكامل.
     /// </summary>
-    Task RestoreAsync(int backupRecordId, string confirmation,
+    /// <param name="secret">للنسخة المشفّرة وحدها: كلمة مرور النسخ أو رمز الاسترداد (ADR-072).</param>
+    Task RestoreAsync(int backupRecordId, string confirmation, string? secret = null,
         CancellationToken ct = default, IJobProgress? progress = null);
 
     /// <summary>
@@ -52,7 +53,16 @@ public interface IBackupService
     /// تُنادى **قبل** بدء العملية الخلفية فيعود الخطأ فوراً (كلمة تأكيد خاطئة ⇒ 400) بدل أن
     /// يظهر فشلاً في شاشة المتابعة. و<see cref="RestoreAsync"/> تُعيدها بنفسها.
     /// </remarks>
-    Task EnsureRestorableAsync(int backupRecordId, string confirmation, CancellationToken ct = default);
+    Task EnsureRestorableAsync(int backupRecordId, string confirmation, string? secret = null, CancellationToken ct = default);
+
+    /// <summary>يفحص سرَّ ملفٍّ مرفوع <b>قبل</b> بدء فحصه — والخاطئ 400 والملفّ باقٍ ليُعاد السرّ بلا رفعٍ ثانٍ.</summary>
+    void EnsureUploadSecret(string partPath, string? secret);
+
+    /// <summary>نسخةٌ جديدة <b>مشفّرة</b> إلى قرصٍ موصولٍ بالسيرفر، ثم قراءتها منه للتحقّق (ADR-072).</summary>
+    Task<string> ToDriveAsync(string root, BackupScope scope, CancellationToken ct = default, IJobProgress? progress = null);
+
+    /// <summary>فحوص الفلاش وحدها (التشفير · القرص · المساحة) — قبل بدء العملية.</summary>
+    Task EnsureDriveReadyAsync(string root, BackupScope scope, CancellationToken ct = default);
 
     /// <summary>يتحقّق من مسار المرآة (يرمي <see cref="ValidationException"/>) — قبل بدء العملية.</summary>
     void ValidateMirrorTarget(string targetPath);
@@ -77,7 +87,7 @@ public interface IBackupService
     /// الفحص: أرشيفٌ سليم فيه <c>database.bak</c> · **ترويسةُ الـbak من SQL Server نفسه** (صالحةٌ وإصدارُها
     /// لا يفوق هذا الخادم) · **وإصدارُ البرنامج وآخرُ مهاجرة** لا يفوقان هذا الخادم. أيُّ رفضٍ يحذف الملف.
     /// </remarks>
-    Task<BackupRecord> ImportUploadedAsync(string partPath, string originalName,
+    Task<BackupRecord> ImportUploadedAsync(string partPath, string originalName, string? secret = null,
         CancellationToken ct = default, IJobProgress? progress = null);
 
     Task<MirrorRestoreResult> RestoreFromMirrorAsync(string sourcePath, string confirmation,
@@ -115,7 +125,7 @@ public sealed record MirrorRestoreResult(string SourcePath, int FilesRestored, s
 /// </summary>
 public sealed class BackupService(
     AppDbContext db, AppPaths paths, IConfiguration config, ICurrentUser current,
-    IAuditService audit, IMaintenanceState maintenance) : IBackupService
+    IAuditService audit, IMaintenanceState maintenance, BackupKeyStore keyStore, BackupDrives drives) : IBackupService
 {
     /// <summary>كلمة التأكيد المطلوبة للاستعادة (Hint: حاجز ثانٍ فوق صلاحية السوبر أدمن).</summary>
     public const string RestoreConfirmation = "استعادة";
@@ -194,9 +204,36 @@ public sealed class BackupService(
         BackupScope scope, CancellationToken ct, IJobProgress? progress = null, string stagePrefix = "")
     {
         Directory.CreateDirectory(paths.BackupDir);
-        var ts = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var zipName = $"backup-{ts}.zip";
-        var zipPath = Path.Combine(paths.BackupDir, zipName);
+        var ts = FreeStamp(paths.BackupDir);
+        BackupKeySet? keys;
+        // 🔴 إعدادُ تشفيرٍ تالف: نسخةٌ **فاشلة صراحةً** لا مكشوفةٌ يظنّها المالك مقفلة (ADR-072).
+        try { keys = keyStore.ActiveKeys; }
+        catch (ConflictException e) { return ($"backup-{ts}{BackupCrypto.Extension}", 0, BackupStatus.Failed, e.Message); }
+
+        var zipName = $"backup-{ts}{(keys is null ? ".zip" : BackupCrypto.Extension)}";
+        var (size, status, note, _) = await WriteArchiveAsync(Path.Combine(paths.BackupDir, zipName), ts, keys, scope, ct, progress, stagePrefix);
+        return (zipName, size, status, note);
+    }
+
+    /// <summary>ختمُ وقتٍ <b>لا يحمله ملفٌّ في المجلد</b>.</summary>
+    /// <remarks>
+    /// 🔴 الاسم بالثانية: نسخةُ الأمان أُخذت في ثانية النسخة نفسها <b>فكُتبت فوق النسخة التي تُستعاد</b> (كشفه
+    /// <c>backup-encryption-e2e</c>). فالاسم يتقدّم ثانيةً حتى يخلو، والكتابة <c>CreateNew</c> لا <c>Create</c>.
+    /// </remarks>
+    public static string FreeStamp(string dir, DateTime? now = null)
+    {
+        for (var t = now ?? DateTime.Now; ; t = t.AddSeconds(1))
+        {
+            var ts = t.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            if (!Directory.Exists(dir) || !Directory.EnumerateFiles(dir, $"*-{ts}.*").Any()) return ts;
+        }
+    }
+
+    /// <summary>يكتب الأرشيف في <paramref name="zipPath"/> — مشفّراً أثناء كتابته إن وُجدت المفاتيح، بلا أرشيفٍ مكشوف على القرص.</summary>
+    private async Task<(long size, BackupStatus status, string? note, byte[]? dataKey)> WriteArchiveAsync(
+        string zipPath, string ts, BackupKeySet? keys, BackupScope scope, CancellationToken ct, IJobProgress? progress, string stagePrefix)
+    {
+        byte[]? dataKey = null;
         var bakPath = Path.Combine(paths.BackupDir, $"db-{ts}.bak");
 
         var status = BackupStatus.Success;
@@ -226,7 +263,11 @@ public sealed class BackupService(
         // 2) ضغط (نسخة القاعدة إن وُجدت + ملفات التخزين عند النطاق الكامل فقط) في أرشيف واحد.
         try
         {
-            using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+            using var zip = keys is null
+                ? ZipFile.Open(zipPath, ZipArchiveMode.Create)
+                : new ZipArchive(BackupCrypto.OpenWrite(new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20), keys,
+                    new SealedBackupInfo(origin.AppVersion, origin.LastMigration, origin.SqlMajorVersion, origin.CreatedAtUtc, scope == BackupScope.Full),
+                    out dataKey), ZipArchiveMode.Create);
             if (File.Exists(bakPath))
                 zip.CreateEntryFromFile(bakPath, "database.bak", CompressionLevel.Optimal);
 
@@ -258,6 +299,8 @@ public sealed class BackupService(
             WriteManifest(zip, paths.StorageRoot);
             // 🏷️ **أصلُ النسخة** (ADR-055) — به يُرفض استعادتها فوق برنامجٍ أقدم منها.
             BackupOriginReader.Write(zip, origin);
+            // 🔑 مفاتيح ختم QR — في المشفّرة وحدها: بلاها لا يُتحقَّق من الكتب المطبوعة إن تلف السيرفر.
+            if (keys is not null) WriteServerKeys(zip);
         }
         catch (Exception ex)
         {
@@ -270,7 +313,150 @@ public sealed class BackupService(
         }
 
         var size = File.Exists(zipPath) ? new FileInfo(zipPath).Length : 0;
-        return (zipName, size, status, note);
+        return (size, status, note, dataKey);
+    }
+
+    // ─────────────────────────── التشفير (ADR-072) ───────────────────────────
+
+    private const string ServerKeysName = "server-keys.json";
+    private static readonly string[] ServerKeyNames = ["PrivateKeyBase64", "PublicKeyBase64", "PublicBaseUrl"];
+
+    private void WriteServerKeys(ZipArchive zip)
+    {
+        var qr = ServerKeyNames.ToDictionary(n => n, n => config[$"QrSigning:{n}"] ?? "");
+        using var s = zip.CreateEntry(ServerKeysName, CompressionLevel.Optimal).Open();
+        JsonSerializer.Serialize(s, new Dictionary<string, object> { ["QrSigning"] = qr }, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>تنبيهٌ حين يختلف مفتاح الختم في النسخة عن مفتاح هذا السيرفر — <b>ولا يُبدَّل تلقائياً</b>.</summary>
+    private string ServerKeysWarning(string plainZip)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(plainZip);
+            if (zip.GetEntry(ServerKeysName) is not { } entry) return "";
+            using var s = entry.Open();
+            using var doc = JsonDocument.Parse(s);
+            var saved = doc.RootElement.GetProperty("QrSigning").GetProperty("PublicKeyBase64").GetString();
+            return string.IsNullOrEmpty(saved) || saved == config["QrSigning:PublicKeyBase64"] ? ""
+                : " ⚠️ مفتاح ختم الكتب في هذه النسخة يختلف عن مفتاح هذا السيرفر. إن كان هذا السيرفر بديلاً عن القديم فأخرج server-keys.json "
+                  + "بأداة فكّ النسخ وضع ما فيه في إعداد السيرفر — وإلا لن يُتحقَّق من الكتب المطبوعة سابقاً.";
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or JsonException or KeyNotFoundException or InvalidOperationException) { return ""; }
+    }
+
+    private static bool IsSealed(string path)
+    {
+        try { return BackupCrypto.IsSealed(path); } catch (IOException) { return false; }
+    }
+
+    /// <summary>أصلُ النسخة — من الترويسة المكشوفة للمشفّرة، ومن داخل الأرشيف لغيرها.</summary>
+    private static BackupOrigin OriginOf(string path) => IsSealed(path)
+        ? BackupCrypto.ReadHeader(path).Info is var i ? new BackupOrigin(AppVersion.Parse(i.AppVersion), i.LastMigration, i.SqlMajorVersion) : null!
+        : BackupOriginReader.FromZip(path);
+
+    /// <summary>مفتاح الملفّ — <c>null</c> لغير المشفّر. ويرمي إن غاب السرّ أو أخطأ.</summary>
+    private static byte[]? UnlockFile(string path, string? secret)
+    {
+        if (!IsSealed(path)) return null;
+        if (string.IsNullOrWhiteSpace(secret))
+            throw new ValidationException("هذه النسخة مشفّرة — اكتب كلمة مرور النسخ أو رمز الاسترداد.");
+        try { return BackupCrypto.Unlock(BackupCrypto.ReadHeader(path), secret) ?? throw new ValidationException(BackupCrypto.WrongSecret); }
+        catch (SealedBackupException e) { throw new ValidationException(e.Message); }
+    }
+
+    public void EnsureUploadSecret(string partPath, string? secret) => UnlockFile(partPath, secret);
+
+    /// <summary>أرشيفٌ يُقرأ: المشفّر يُفكّ إلى ملفٍّ مؤقت <b>يحذفه المنادي</b>، وغيرُه هو نفسه.</summary>
+    /// <remarks>🔑 الفكُّ كاملاً يتحقّق من كل بايت — فالتلف يظهر <b>قبل</b> أن يُلمس شيء.</remarks>
+    private async Task<string> PlainArchiveAsync(string path, byte[]? dataKey, CancellationToken ct, IJobProgress? progress)
+    {
+        if (dataKey is null) return path;
+        var plain = Path.Combine(paths.BackupDir, $"unsealed-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var total = Math.Max(1, new FileInfo(path).Length);
+            await Task.Run(() =>
+            {
+                using var i = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
+                using var o = new FileStream(plain, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
+                BackupCrypto.Decrypt(i, o, dataKey, done => progress?.Report("فكّ تشفير النسخة", (int)(done * 100 / total)), ct);
+            }, ct);
+            return plain;
+        }
+        catch (Exception e)
+        {
+            TryDelete(plain);
+            if (e is SealedBackupException) throw new ValidationException(e.Message);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string? path)
+    {
+        try { if (path is not null && File.Exists(path)) File.Delete(path); } catch { /* أفضل جهد */ }
+    }
+
+    // ─────────────────────────── نسخةٌ إلى الفلاش (ADR-072) ───────────────────────────
+
+    public async Task EnsureDriveReadyAsync(string root, BackupScope scope, CancellationToken ct = default)
+    {
+        // 🔴 الفلاش يضيع — فلا تُكتب عليه نسخةٌ مكشوفة إطلاقاً.
+        if (keyStore.ActiveKeys is null)
+            throw new ValidationException("فعّل تشفير النسخ أوّلاً — الفلاش يضيع بسهولة، والنسخة المكشوفة يفتحها مَن يجده.");
+        var drive = drives.Require(root);
+        long bytes = await db.Database.SqlQueryRaw<long>("SELECT ISNULL(SUM(CAST(FILEPROPERTY(name,'SpaceUsed') AS bigint)),0)*8192 AS Value FROM sys.database_files WHERE type=0").SingleAsync(ct);
+        if (scope == BackupScope.Full && Directory.Exists(paths.StorageRoot))
+            bytes += new DirectoryInfo(paths.StorageRoot).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+        BackupDrives.EnsureRoom(drive, bytes);
+    }
+
+    public async Task<string> ToDriveAsync(string root, BackupScope scope, CancellationToken ct = default, IJobProgress? progress = null)
+    {
+        await EnsureDriveReadyAsync(root, scope, ct);
+        var drive = drives.Require(root);
+        var dir = Path.Combine(drive.Root, BackupDrives.Folder);
+        var ts = FreeStamp(dir);
+        var final = Path.Combine(dir, $"backup-{ts}{BackupCrypto.Extension}");
+        var partial = final + ".partial"; // نُزع الفلاش في منتصفها ⟵ لا يبقى ملفٌّ يبدو نسخةً سليمة
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var (size, status, note, key) = await WriteArchiveAsync(partial, ts, keyStore.ActiveKeys, scope, ct, progress, "");
+            if (status != BackupStatus.Success || key is null) throw new ConflictException("لم تكتمل النسخة على القرص: " + (note ?? "سببٌ غير معروف"));
+
+            await Task.Run(() =>
+            {
+                using var i = UncachedFile.OpenRead(partial);
+                BackupCrypto.Decrypt(i, Stream.Null, key, done => progress?.Report("التحقّق من النسخة على القرص", (int)(done * 100 / Math.Max(1, size))), ct);
+            }, ct);
+            File.Move(partial, final);
+            CopyTool(dir);
+
+            audit.Add("BackupFlash", nameof(BackupRecord), null,
+                $"نسخةٌ مشفّرة إلى {drive.Root} ({drive.Label}) — {(scope == BackupScope.Full ? "كاملة" : "قاعدة فقط")} · {BackupUploadService.Size(size)}", null);
+            await db.SaveChangesAsync(CancellationToken.None);
+            return $"اكتملت النسخة على {drive.Root} ({BackupUploadService.Size(size)}) وقُرئت منه وتبيّنت سليمة. أخرج القرص بأمان من ويندوز قبل نزعه.";
+        }
+        catch (Exception e)
+        {
+            TryDelete(partial);
+            if (e is SealedBackupException) throw new ConflictException("كُتبت النسخة لكن قراءتها من القرص فشلت — القرص تالفٌ غالباً، فلا تعتمد عليه.");
+            if (e is IOException or UnauthorizedAccessException) throw new ConflictException("تعذّرت الكتابة على القرص: " + e.Message);
+            throw;
+        }
+    }
+
+    /// <summary>أداة الفكّ بجوار النسخة — فتُفتح على أيّ حاسبةٍ بلا النظام. وغيابُها لا يُفشل النسخة.</summary>
+    private static void CopyTool(string dir)
+    {
+        try
+        {
+            var tool = new FileInfo(Path.Combine(AppContext.BaseDirectory, "tools", "DMS-Decrypt.exe"));
+            var dest = new FileInfo(Path.Combine(dir, tool.Name));
+            if (tool.Exists && (!dest.Exists || dest.Length != tool.Length)) tool.CopyTo(dest.FullName, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* النسخة أهمّ من الأداة */ }
     }
 
     private async Task BackupDatabaseAsync(string bakPath, bool compression, CancellationToken ct)
@@ -327,12 +513,12 @@ public sealed class BackupService(
 
     // ─────────────────────────── الاستعادة ───────────────────────────
 
-    public async Task EnsureRestorableAsync(int backupRecordId, string confirmation, CancellationToken ct = default)
-        => await ProbeRestoreAsync(backupRecordId, confirmation, ct);
+    public async Task EnsureRestorableAsync(int backupRecordId, string confirmation, string? secret = null, CancellationToken ct = default)
+        => await ProbeRestoreAsync(backupRecordId, confirmation, secret, ct);
 
     /// <summary>فحوص الاستعادة — وتعيد ما تحتاجه الاستعادة نفسها (السجلّ ومسار الأرشيف ومحتواه).</summary>
-    private async Task<(BackupRecord rec, string zipPath, bool hasFiles)> ProbeRestoreAsync(
-        int backupRecordId, string confirmation, CancellationToken ct)
+    private async Task<(BackupRecord rec, string zipPath, bool hasFiles, byte[]? dataKey)> ProbeRestoreAsync(
+        int backupRecordId, string confirmation, string? secret, CancellationToken ct)
     {
         if (!string.Equals(confirmation?.Trim(), RestoreConfirmation, StringComparison.Ordinal))
             throw new ValidationException($"للتأكيد، أرسل كلمة «{RestoreConfirmation}» في حقل التأكيد.");
@@ -345,6 +531,15 @@ public sealed class BackupService(
         var zipPath = Path.Combine(paths.BackupDir, rec.FileName);
         if (!File.Exists(zipPath))
             throw new NotFoundException("ملف النسخة غير موجود على الخادم.");
+
+        _ = keyStore.ActiveKeys; // إعدادُ تشفيرٍ تالف يُفشل نسخة الأمان — فيُقال هنا قبل أن يُلمس شيء
+
+        // 🔒 المشفّرة (ADR-072): السرّ والتوافق هنا فوراً، وسلامةُ محتواها بفكّها كاملةً قبل نسخة الأمان.
+        if (UnlockFile(zipPath, secret) is { } key)
+        {
+            await EnsureCompatibleAsync(OriginOf(zipPath), ct);
+            return (rec, zipPath, BackupCrypto.ReadHeader(zipPath).Info.HasFiles, key);
+        }
 
         // تحقّق مبكر من سلامة الأرشيف قبل لمس أي شيء.
         bool hasDb, hasFiles;
@@ -365,14 +560,23 @@ public sealed class BackupService(
         //    بدل قاعدةٍ متقدّمةٍ على الكود. (والنسخ المرفوعة فُحصت عند رفعها أيضاً، ومعها ترويسة الـbak.)
         await EnsureCompatibleAsync(BackupOriginReader.FromZip(zipPath), ct);
 
-        return (rec, zipPath, hasFiles);
+        return (rec, zipPath, hasFiles, null);
     }
 
-    public async Task RestoreAsync(int backupRecordId, string confirmation,
+    public async Task RestoreAsync(int backupRecordId, string confirmation, string? secret = null,
         CancellationToken ct = default, IJobProgress? progress = null)
     {
         progress?.Report("التحقّق من النسخة");
-        var (rec, zipPath, hasFiles) = await ProbeRestoreAsync(backupRecordId, confirmation, ct);
+        var (rec, sealedPath, hasFiles, dataKey) = await ProbeRestoreAsync(backupRecordId, confirmation, secret, ct);
+        var zipPath = await PlainArchiveAsync(sealedPath, dataKey, ct, progress);
+        try { await RestoreArchiveAsync(rec, zipPath, hasFiles, ct, progress); }
+        finally { if (zipPath != sealedPath) TryDelete(zipPath); }
+    }
+
+    private async Task RestoreArchiveAsync(BackupRecord rec, string zipPath, bool hasFiles, CancellationToken ct, IJobProgress? progress)
+    {
+        var backupRecordId = rec.BackupRecordId;
+        var keysWarning = ServerKeysWarning(zipPath);
 
         // عدد الملفات التي تتوقّعها القاعدة المُستعادة ولا وجود لها على القرص (نسخة بلا ملفات).
         var missingFiles = 0;
@@ -457,7 +661,7 @@ public sealed class BackupService(
 
         // ⚠️ **والفجوة تُقال للمالك في رسالة النجاح نفسها** لا في سجلّ التدقيق وحده.
         progress?.Succeed($"تمت الاستعادة من {rec.FileName}، وأُنشئت نسخة أمان تلقائية قبل الاستبدال."
-            + (missingFiles > 0 ? $" ⚠️ {missingFiles} ملفاً مرفقاً مفقود — استعِدها من نسخةٍ كاملة." : ""));
+            + (missingFiles > 0 ? $" ⚠️ {missingFiles} ملفاً مرفقاً مفقود — استعِدها من نسخةٍ كاملة." : "") + keysWarning);
     }
 
     /// <summary>
@@ -664,16 +868,17 @@ public sealed class BackupService(
             // 🐛 **بلاغ المالك (2026-09-24)**: وجّه «استعادة من مرآة» إلى مجلدٍ فيه نسخةٌ عادية (`.zip`)
             //    فقيل له «لم يُعثر على database.bak» — صحيحٌ ولا يدلّه على شيء. المرآةُ مجلدٌ فيه
             //    `database.bak` و`files/`، والنسخةُ العادية ملفٌّ مضغوط **يُستعاد من «استعادة نسخة من جهازي»**.
-            var zips = Directory.Exists(source) ? Directory.GetFiles(source, "*.zip").Length : 0;
+            var zips = Directory.Exists(source) ? Directory.EnumerateFiles(source).Count(f => Path.GetExtension(f).ToLowerInvariant() is ".zip" or BackupCrypto.Extension) : 0;
             throw zips > 0
                 ? new ValidationException(
-                    $"هذا المجلد فيه نسخةٌ عادية مضغوطة ({zips} ملف .zip) لا مرآة. " +
+                    $"هذا المجلد فيه نسخةٌ عادية ({zips} ملف) لا مرآة. " +
                     "استعِدها من زرّ «استعادة نسخة من جهازي» في شاشة النسخ الاحتياطي.")
                 : new NotFoundException(
                     $"لم يُعثر على مرآةٍ في المسار ({source}) — المرآة مجلدٌ فيه database.bak ومجلد files، " +
                     "يُنشئه زرّ «تشغيل المرآة».");
         }
 
+        _ = keyStore.ActiveKeys;
         // 🔴 **وتوافقُ الإصدار قبل أن يُلمس شيء** (ADR-055).
         EnsureCompatibleAsync(BackupOriginReader.FromDirectory(source), CancellationToken.None).GetAwaiter().GetResult();
         return source;
@@ -750,18 +955,21 @@ public sealed class BackupService(
 
     // ─────────────────────────── نسخةٌ مرفوعة من جهاز المستخدم (ADR-055) ───────────────────────────
 
-    public async Task<BackupRecord> ImportUploadedAsync(string partPath, string originalName,
+    public async Task<BackupRecord> ImportUploadedAsync(string partPath, string originalName, string? secret = null,
         CancellationToken ct = default, IJobProgress? progress = null)
     {
         var accepted = false;
+        string? plain = null;
+        var isSealed = IsSealed(partPath);
         var checkBak = Path.Combine(paths.BackupDir, $"upload-check-{DateTime.Now:yyyyMMddHHmmss}-{Guid.NewGuid():N}.bak");
         try
         {
+            plain = await PlainArchiveAsync(partPath, UnlockFile(partPath, secret), ct, progress);
             progress?.Report("فحص الأرشيف");
             bool hasFiles;
             try
             {
-                using var zip = ZipFile.OpenRead(partPath);
+                using var zip = ZipFile.OpenRead(plain);
                 var db0 = zip.GetEntry("database.bak")
                           ?? throw new ValidationException(
                               "هذا الملف ليس نسخةً احتياطية من النظام — لا يحوي نسخة قاعدة البيانات (database.bak).");
@@ -787,13 +995,14 @@ public sealed class BackupService(
             }
 
             // 🔑 **إصدارُ SQL من الترويسة لا مما كتبناه** — الحَكَم الصادق، ويصلح للنسخ القديمة.
-            var origin = BackupOriginReader.FromZip(partPath);
+            var origin = BackupOriginReader.FromZip(plain);
             origin = origin with { SqlMajorVersion = bakSql ?? origin.SqlMajorVersion };
             progress?.Report("فحص توافق الإصدار");
             var (_, verdictMessage) = await EnsureCompatibleAsync(origin, ct);
 
             // ✅ مقبولة — تنتقل إلى مجلد النسخ وتُسجَّل.
-            var fileName = $"uploaded-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
+            // ⚠️ المشفّرة تبقى مشفّرة على القرص — الفكُّ كان للفحص وحده.
+            var fileName = $"uploaded-{FreeStamp(paths.BackupDir)}{(isSealed ? BackupCrypto.Extension : ".zip")}";
             var dest = Path.Combine(paths.BackupDir, fileName);
             File.Move(partPath, dest);
             accepted = true;
@@ -823,7 +1032,8 @@ public sealed class BackupService(
         }
         finally
         {
-            if (File.Exists(checkBak)) { try { File.Delete(checkBak); } catch { /* أفضل جهد */ } }
+            TryDelete(checkBak);
+            if (plain != partPath) TryDelete(plain);
             // 🔴 **الرفضُ يحذف الملف** — لا يبقى على القرص ما لن يُستعاد أبداً.
             if (!accepted && File.Exists(partPath)) { try { File.Delete(partPath); } catch { /* أفضل جهد */ } }
         }
@@ -837,7 +1047,7 @@ public sealed class BackupService(
         var recorded = (await db.BackupRecords.Select(r => r.FileName).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var now = DateTime.UtcNow;
         var list = new List<UnrecordedBackup>();
-        foreach (var file in new DirectoryInfo(paths.BackupDir).EnumerateFiles("*.zip", SearchOption.TopDirectoryOnly))
+        foreach (var file in new DirectoryInfo(paths.BackupDir).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
         {
             if (!BackupFiles.IsUnrecorded(file.Name, file.LastWriteTimeUtc, recorded, now)) continue;
             list.Add(Describe(file));
@@ -850,6 +1060,11 @@ public sealed class BackupService(
     {
         try
         {
+            if (IsSealed(file.FullName))
+            {
+                var i = BackupCrypto.ReadHeader(file.FullName).Info;
+                return new UnrecordedBackup(file.Name, file.Length, file.LastWriteTimeUtc, i.HasFiles, i.AppVersion, i.LastMigration, i.CreatedAtUtc, null);
+            }
             using var zip = ZipFile.OpenRead(file.FullName);
             var hasDb = zip.GetEntry("database.bak") is not null;
             var hasFiles = zip.Entries.Any(e => e.FullName.StartsWith("files/", StringComparison.Ordinal));
@@ -858,7 +1073,7 @@ public sealed class BackupService(
                 info?.AppVersion, info?.LastMigration, info?.CreatedAtUtc,
                 hasDb ? null : "لا يحوي نسخة قاعدة البيانات (database.bak) — لا يُستعاد.");
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException or SealedBackupException)
         {
             return new UnrecordedBackup(file.Name, file.Length, file.LastWriteTimeUtc, false, null, null, null,
                 "أرشيفٌ تالف لا يُقرأ — لا يُستعاد.");
@@ -889,7 +1104,7 @@ public sealed class BackupService(
         if (d.Problem is not null) throw new ValidationException(d.Problem);
 
         // 🔴 **لا تُعاد نسخةٌ أحدث من الخادم** — القاعدة نفسها التي تحرس الرفع والاستعادة (`BackupCompatibility`).
-        var (_, verdict) = await EnsureCompatibleAsync(BackupOriginReader.FromZip(file.FullName), ct);
+        var (_, verdict) = await EnsureCompatibleAsync(OriginOf(file.FullName), ct);
 
         var note = $"أُعيدت إلى القائمة — كانت على القرص بلا سجلّ · {verdict}";
         var rec = new BackupRecord

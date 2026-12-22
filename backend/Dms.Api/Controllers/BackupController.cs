@@ -1,8 +1,10 @@
 using Dms.Api.Auth;
 using Dms.Api.Dtos;
 using Dms.Domain;
+using Dms.Infrastructure.Auth;
 using Dms.Infrastructure.Backup;
 using Dms.Infrastructure.Jobs;
+using Dms.Infrastructure.Persistence;
 using Dms.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -160,12 +162,12 @@ public sealed class BackupController(
     [HttpPost("{id:int}/restore")]
     public async Task<ActionResult<JobResponse>> Restore(int id, RestoreBackupRequest req, CancellationToken ct)
     {
-        await backup.EnsureRestorableAsync(id, req.Confirmation, ct);
-        var confirmation = req.Confirmation;
+        await backup.EnsureRestorableAsync(id, req.Confirmation, req.Secret, ct);
+        var (confirmation, secret) = (req.Confirmation, req.Secret);
         var job = jobs.Start("restore", "استعادة نسخة احتياطية", current, async (sp, progress, stop) =>
         {
             // رسالة النجاح (ومعها فجوة المرفقات إن وُجدت) تكتبها الخدمة نفسها.
-            await sp.GetRequiredService<IBackupService>().RestoreAsync(id, confirmation, stop, progress);
+            await sp.GetRequiredService<IBackupService>().RestoreAsync(id, confirmation, secret, stop, progress);
             return null;
         });
         return Accepted(JobResponse.From(job));
@@ -191,11 +193,13 @@ public sealed class BackupController(
 
     /// <summary>اكتمل الرفع — يُفحص الملف **في الخلفية** (فكُّ القاعدة وقراءة ترويستها قد يطول) ويُسجَّل.</summary>
     [HttpPost("uploads/{uploadId}/complete")]
-    public ActionResult<JobResponse> CompleteUpload(string uploadId)
+    public ActionResult<JobResponse> CompleteUpload(string uploadId, BackupSecretRequest? req = null)
     {
         var (part, name) = uploads.EnsureComplete(uploadId);
+        var secret = req?.Secret;
+        backup.EnsureUploadSecret(part, secret); // خاطئٌ ⟵ 400 والرفع باقٍ: يُعاد السرّ وحده
         var job = jobs.Start("backup-upload", "فحص نسخةٍ مرفوعة", current, async (sp, progress, ct) =>
-            Map(await sp.GetRequiredService<IBackupService>().ImportUploadedAsync(part, name, ct, progress)));
+            Map(await sp.GetRequiredService<IBackupService>().ImportUploadedAsync(part, name, secret, ct, progress)));
         return Accepted(JobResponse.From(job));
     }
 
@@ -250,13 +254,95 @@ public sealed class BackupController(
         var (path, _) = await backup.GetFileAsync(id, ct);
         // بلا اسم ملف عمداً: الشاشة تجلب البايتات بـXHR وتحفظها باسم النسخة من بياناتها،
         // وترويسةُ «تنزيل» تجعل مديري التحميل يختطفون الطلب فلا يصل ردّ (نفس علّة ADR-019).
-        return PhysicalFile(path, "application/zip");
+        return PhysicalFile(path, path.EndsWith(BackupCrypto.Extension, StringComparison.OrdinalIgnoreCase) ? "application/octet-stream" : "application/zip");
     }
 
     // ⚠️ `fileExists` يمرّره القائمة وحدها — ما يُنشأ الآن (نسخة · رفع · إعادة) ملفُّه موجودٌ بالبناء.
     private static BackupRecordDto Map(BackupRecord r, bool fileExists = true) =>
         new(r.BackupRecordId, r.CreatedAt, r.CreatedByUserId, r.FileName, r.SizeBytes, r.Type, r.Scope, r.Category, r.Status, r.Note,
-            fileExists);
+            fileExists, r.FileName.EndsWith(BackupCrypto.Extension, StringComparison.OrdinalIgnoreCase));
+
+    // ════════ تشفير النسخ (ADR-072) ════════
+
+    [HttpGet("encryption")]
+    public BackupEncryptionDto Encryption([FromServices] BackupKeyStore keys)
+    {
+        try { var k = keys.ActiveKeys; return new(k is not null, k?.CreatedAtUtc, null); }
+        catch (ConflictException e) { return new(false, null, e.Message); }
+    }
+
+    /// <summary>يصنع المفاتيح ويعيد رمز الاسترداد <b>مرّةً واحدة</b> — والتشفير لا يبدأ إلا بعد <c>confirm</c>.</summary>
+    [HttpPost("encryption/prepare")]
+    public async Task<PrepareEncryptionResponse> PrepareEncryption(
+        PrepareEncryptionRequest req, [FromServices] BackupKeyStore keys, [FromServices] IAuthService auth, CancellationToken ct)
+    {
+        await auth.ConfirmPasswordAsync(current.UserId!.Value, req.AccountPassword, "كلمة مرور حسابك غير صحيحة.", ct);
+        BackupCrypto.EnsurePassword(req.Password);
+        return new(await Task.Run(() => keys.Prepare(req.Password), ct));
+    }
+
+    [HttpPost("encryption/confirm")]
+    public async Task<BackupEncryptionDto> ConfirmEncryption(
+        ConfirmEncryptionRequest req, [FromServices] BackupKeyStore keys, [FromServices] IAuditService audit, [FromServices] AppDbContext db, CancellationToken ct)
+    {
+        keys.Confirm(req.CodeTail ?? "");
+        await AuditEncryption("BackupEncryptionOn", audit, db, ct);
+        return Encryption(keys);
+    }
+
+    [HttpPost("encryption/password")]
+    public async Task<IActionResult> ChangeEncryptionPassword(
+        ChangeBackupPasswordRequest req, [FromServices] BackupKeyStore keys, [FromServices] IAuditService audit, [FromServices] AppDbContext db, CancellationToken ct)
+    {
+        await Task.Run(() => keys.ChangePassword(req.CurrentSecret, req.NewPassword), ct);
+        await AuditEncryption("BackupEncryptionPassword", audit, db, ct);
+        return NoContent();
+    }
+
+    /// <summary>«هل ما زلت أتذكّر الكلمة؟» — يُجرَّب اليوم لا يوم الكارثة.</summary>
+    [HttpPost("encryption/test")]
+    public async Task<BackupSecretKindDto> TestSecret(BackupSecretRequest req, [FromServices] BackupKeyStore keys, CancellationToken ct)
+    {
+        var k = keys.ActiveKeys ?? throw new ConflictException("التشفير متوقّف.");
+        return new(await Task.Run(() => BackupCrypto.Identify(k.KeyId, k.Wraps, req.Secret), ct)
+                   ?? throw new ValidationException(BackupCrypto.WrongSecret));
+    }
+
+    [HttpPost("encryption/disable")]
+    public async Task<BackupEncryptionDto> DisableEncryption(
+        DisableEncryptionRequest req, [FromServices] BackupKeyStore keys, [FromServices] IAuthService auth,
+        [FromServices] IAuditService audit, [FromServices] AppDbContext db, CancellationToken ct)
+    {
+        await auth.ConfirmPasswordAsync(current.UserId!.Value, req.AccountPassword, "كلمة مرور حسابك غير صحيحة.", ct);
+        keys.Disable();
+        await AuditEncryption("BackupEncryptionOff", audit, db, ct);
+        return Encryption(keys);
+    }
+
+    private static async Task AuditEncryption(string action, IAuditService audit, AppDbContext db, CancellationToken ct)
+    {
+        audit.Add(action, nameof(BackupRecord), null); // بلا كلمةٍ ولا رمز
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ════════ نسخةٌ إلى الفلاش (ADR-072) ════════
+
+    /// <summary>الأقراص الموصولة <b>بالسيرفر</b> — عدا قرص النظام وقرص البيانات.</summary>
+    [HttpGet("drives")]
+    public List<BackupDrive> Drives([FromServices] BackupDrives drives) => drives.List();
+
+    [HttpPost("drives/copy")]
+    public async Task<ActionResult<JobResponse>> CopyToDrive(FlashBackupRequest req, CancellationToken ct)
+    {
+        var (root, scope) = (req.Root, req.Full ? BackupScope.Full : BackupScope.DbOnly);
+        await backup.EnsureDriveReadyAsync(root, scope, ct);
+        var job = jobs.Start("backup-flash", "نسخة إلى قرصٍ خارجيّ", current, async (sp, progress, stop) =>
+        {
+            progress.Succeed(await sp.GetRequiredService<IBackupService>().ToDriveAsync(root, scope, stop, progress));
+            return null;
+        });
+        return Accepted(JobResponse.From(job));
+    }
 
     private static BackupScheduleDto MapSchedule(BackupSchedule s) =>
         new(s.Frequency, s.Enabled, s.Hour, s.LastRunAt, s.NextRunAt);

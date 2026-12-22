@@ -61,8 +61,9 @@ public sealed class BackupUploadService(AppPaths paths, ICurrentUser current) : 
     public UploadSession Start(string fileName, long totalBytes)
     {
         var name = Path.GetFileName(fileName ?? "").Trim();
-        if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            throw new ValidationException("اختر ملف نسخةٍ احتياطية مضغوطاً (.zip) كما يُنزَّل من شاشة النسخ.");
+        var isSealed = name.EndsWith(BackupCrypto.Extension, StringComparison.OrdinalIgnoreCase);
+        if (!isSealed && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException("اختر ملف نسخةٍ احتياطية (.zip أو .dmsb) كما يُنزَّل من شاشة النسخ.");
         if (totalBytes <= 0)
             throw new ValidationException("الملف فارغ.");
 
@@ -71,9 +72,10 @@ public sealed class BackupUploadService(AppPaths paths, ICurrentUser current) : 
 
         // ⚠️ **ضِعفُ الحجم على الأقلّ** — الملف يُفكّ مؤقتاً عند الفحص وعند الاستعادة.
         var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(paths.BackupDir))!).AvailableFreeSpace;
-        if (free < totalBytes * 2)
+        var need = totalBytes * (isSealed ? 3 : 2);   // والمشفّرة تُفكّ أوّلاً إلى أرشيفٍ مؤقت
+        if (free < need)
             throw new ValidationException(
-                $"لا تكفي مساحة القرص على الخادم: الملف {Size(totalBytes)} ويلزم ضِعفُه ({Size(totalBytes * 2)}) " +
+                $"لا تكفي مساحة القرص على الخادم: الملف {Size(totalBytes)} ويلزم للفحص {Size(need)} " +
                 $"والمتاح {Size(free)}.");
 
         var id = Guid.NewGuid().ToString("N");

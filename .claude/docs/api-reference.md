@@ -572,6 +572,9 @@ dueFrom, dueTo, isOverdue, mineOnly, search`.
 - 🔎 **البحث (ADR-067):** `search` في `/outgoing` · `/incoming` · `/archive/lens` · `/case-files` · `/employees` · `/tasks` موحَّد الحروف وكلُّ كلماته مطلوبة.
   و`searchIn` في الثلاثة الأولى: `number` · `subject` · `entity` · `date` · `notes` (`body` بدلها في الصادر) — وغيرُها **400**. والردّ يحمل `matchHint` حين تكون الكلمة في حقلٍ لا يُعرض.
 - `POST /auth/login` يردّ **429** بعد 30 محاولة فاشلة من العنوان نفسه في عشر دقائق · **والاسم المجهول يُقفل (403) كالموجود** (ADR-065).
+- 🔒 **تشفير النسخ (ADR-072)** — السوبر أدمن، تحت `/backup`: `GET encryption` · `POST encryption/prepare` `{accountPassword,password}` ⟵ `{recoveryCode}` (مرّةً واحدة) ·
+  `encryption/confirm` `{codeTail}` · `encryption/password` `{currentSecret,newPassword}` · `encryption/test` `{secret}` ⟵ `{kind}` · `encryption/disable` `{accountPassword}` ·
+  `GET drives` · `POST drives/copy` `{root,full}` ⟵ 202. و`{id}/restore` و`uploads/{id}/complete` يقبلان `secret` (**400** إن غاب أو أخطأ، والرفع باقٍ).
 - 🌐 **القائمة البيضاء (ADR-071)** — السوبر أدمن: `GET /system/network` · `PUT /system/network` بـ`{mode: Off|Watch|Enforce, entries:[{value,note}], remoteUsers:[]}`
   (400 لسطرٍ خاطئ أو قائمةٍ تُخرج حافظَها). والممنوع **403** بـ`{error, network:true}`، وفي التجديد **503** · و`/system/status` يعيد `networkBlocked` (`null` = لا يُعرف) و`clientAddress`.
 - 🔒 **قفل الخمول (ADR-069):** `POST /auth/unlock` بـ`{password}` ⟵ **204** · الخاطئة **400** وتُحسب، والخامسة **403** وتُنهي الجلسات ·

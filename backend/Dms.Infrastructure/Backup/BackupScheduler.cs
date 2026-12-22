@@ -12,10 +12,22 @@ namespace Dms.Infrastructure.Backup;
 /// <summary>خدمة خلفية تُشغّل النسخ الاحتياطي المجدول عند حلول موعده.</summary>
 public sealed class BackupScheduler(
     IServiceScopeFactory scopeFactory, IMaintenanceState maintenance, ISystemControl system, IBackgroundJobs jobs,
-    ILogger<BackupScheduler> logger) : BackgroundService
+    AppPaths paths, ILogger<BackupScheduler> logger) : BackgroundService
 {
+    /// <summary>انقطعت الكهرباء أثناء فكّ نسخةٍ مشفّرة ⟵ يبقى محتواها <b>مكشوفاً</b> على القرص — يُمحى عند الإقلاع (ADR-072).</summary>
+    private void CleanLeftovers()
+    {
+        try
+        {
+            if (!Directory.Exists(paths.BackupDir)) return;
+            foreach (var f in Directory.EnumerateFiles(paths.BackupDir, "unsealed-*.tmp")) File.Delete(f);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { logger.LogWarning(e, "تعذّر محو بقايا فكّ نسخة."); }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        CleanLeftovers();
         try { await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken); } catch { return; }
 
         while (!stoppingToken.IsCancellationRequested)

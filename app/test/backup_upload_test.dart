@@ -227,7 +227,7 @@ class _UploadApi extends ApiClient {
   }
 
   @override
-  Future<JobInfo> backupUploadComplete(String uploadId) async {
+  Future<JobInfo> backupUploadComplete(String uploadId, {String? secret}) async {
     completed = true;
     return JobInfo.fromJson({'id': 'job-1', 'kind': 'backup-upload', 'title': 'فحص', 'state': 'Running'});
   }

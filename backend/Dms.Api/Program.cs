@@ -9,6 +9,7 @@ using Dms.Api.Middleware;
 using Dms.Api.Ops;
 using Dms.Api.Seeding;
 using Dms.Documents.Storage;
+using Dms.Infrastructure.Backup;
 using Dms.Infrastructure;
 using Dms.Infrastructure.Auth;
 using Dms.Infrastructure.Services;
@@ -73,6 +74,9 @@ builder.Services.AddSingleton(new AppPaths(storageRoot, backupDir));
 // ⏸️ إيقاف النظام وشريط الإعلان (ADR-050) — حالةٌ في ملفّ **بجوار مجلد التخزين** تبقى بعد
 //    إعادة التشغيل ولا تمسحها الاستعادة. والمسار بقاعدةٍ واحدة مع أمر الطوارئ (`SystemControlPath`).
 var systemControlFile = SystemControlPath.Resolve(builder.Configuration[SystemControlPath.ConfigKey], storageRoot);
+// 🔒 إعداد تشفير النسخ (ADR-072) بجواره — للسبب نفسه: الاستعادة تستبدل القاعدة.
+builder.Services.AddSingleton(new BackupKeyStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(systemControlFile))!, "backup-encryption.json")));
+builder.Services.AddSingleton<BackupDrives>();
 builder.Services.AddSingleton<ISystemControl>(sp =>
     new SystemControl(systemControlFile, sp.GetRequiredService<ILogger<SystemControl>>()));
 

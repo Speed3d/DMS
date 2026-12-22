@@ -14,6 +14,7 @@ import '../widgets/backup_alert.dart';
 import '../widgets/job_progress_card.dart';
 import '../core/theme.dart';
 import '../models.dart';
+import 'backup_encryption.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -211,7 +212,7 @@ class _State extends ConsumerState<BackupScreen> {
   Future<void> _uploadFromDevice() async {
     // ⚠️ **تدفّقٌ لا بايتات**: `withReadStream` فلا يُحمَّل الملف كلُّه في ذاكرة المتصفّح.
     final picked = await FilePicker.pickFiles(
-        type: FileType.custom, allowedExtensions: const ['zip'], withReadStream: true);
+        type: FileType.custom, allowedExtensions: const ['zip', 'dmsb'], withReadStream: true);
     final file = picked?.files.single;
     if (file == null || file.readStream == null || !mounted) return;
 
@@ -229,6 +230,7 @@ class _State extends ConsumerState<BackupScreen> {
         sizeBytes: file.size,
         content: file.readStream!,
         onProgress: (p) { if (mounted) setState(() => _uploadProgress = p); },
+        askSecret: (e) => _askSecret(file.name, e),
       );
       if (mounted) setState(() => _uploadName = null);
       await _follow(job);
@@ -246,9 +248,32 @@ class _State extends ConsumerState<BackupScreen> {
         MaterialPageRoute(builder: (_) => _RestoreConfirmPage(record: r, fmtSize: _size, fmtDate: _dt)));
     if (confirmed != true) return;
 
+    // 🔒 المشفّرة: السرّ الخاطئ يعود فوراً **قبل أن يُلمس شيء** — فيُعاد طلبُه.
+    String? secret, wrong;
+    while (r.encrypted) {
+      if (!mounted) return;
+      secret = await _askSecret(r.fileName, wrong);
+      if (secret == null) return;
+      try {
+        final job = await ref.read(apiClientProvider).backupRestore(r.id, secret: secret);
+        await _runJob(() async => job);
+        return;
+      } on ApiException catch (e) {
+        if (e.status != 400) {
+          if (mounted) setState(() => _error = e.message);
+          return;
+        }
+        wrong = e.message;
+      }
+    }
     // رسالة النجاح (ومعها فجوة المرفقات إن وُجدت) يكتبها الخادم.
     await _runJob(() => ref.read(apiClientProvider).backupRestore(r.id));
   }
+
+  Future<String?> _askSecret(String fileName, String? error) => mounted
+      ? Navigator.of(context)
+          .push<String>(MaterialPageRoute(builder: (_) => BackupSecretPage(fileName: fileName, error: error)))
+      : Future.value(null);
 
   /// حذف نسخة — الخادم يمنع حذف آخر نسخة ناجحة، فنعرض رسالته كما هي.
   Future<void> _deleteBackup(BackupRecordModel r) async {
@@ -293,7 +318,7 @@ class _State extends ConsumerState<BackupScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final bytes = await ref.read(apiClientProvider).backupDownload(r.id);
-      await downloadBytes(bytes, r.fileName, 'application/zip');
+      await downloadBytes(bytes, r.fileName, r.encrypted ? 'application/octet-stream' : 'application/zip');
     } on ApiException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: Colors.red));
     }
@@ -370,7 +395,7 @@ class _State extends ConsumerState<BackupScreen> {
             const SizedBox(height: 6),
             const Text(
               'لا تظهر في القائمة ولا يحذفها التقليم التلقائيّ. تحدث بعد استعادة نسخةٍ قديمة (تختفي سجلّات ما أُخذ بعدها) — '
-              'فإن كانت نسخاً حقيقية **أعِدها إلى القائمة**، وما لا تحتاجه احذفه.',
+              'فإن كانت نسخاً حقيقية أعِدها إلى القائمة، وما لا تحتاجه احذفه.',
               style: TextStyle(fontSize: 12.5, height: 1.6),
             ),
             const SizedBox(height: 10),
@@ -495,7 +520,7 @@ class _State extends ConsumerState<BackupScreen> {
               const SizedBox(height: 6),
               const Text(
                 'تنسخ قاعدة البيانات وكل الملفات إلى مسار تحدّده (قرص SSD خارجي مثلاً). '
-                '**لا تُكرّر**: الملف الموجود يُتخطّى، فالمرة الأولى طويلة والتالية دقائق.',
+                'لا تُكرّر: الملف الموجود يُتخطّى، فالمرة الأولى طويلة والتالية دقائق.',
                 style: TextStyle(color: Colors.grey, fontSize: 12.5, height: 1.6),
               ),
               const SizedBox(height: 6),
@@ -503,7 +528,8 @@ class _State extends ConsumerState<BackupScreen> {
               //    فبحث المالك عن «استعادة» فوجد «استعادة من مرآة» ووجّهه إلى نسخةٍ عادية).
               const Text(
                 'تُشغَّل من «تشغيل المرآة» في الشريط أعلاه، وتُستعاد من «استعادة من مرآة». '
-                'أمّا الملف المضغوط (.zip) الذي تنزّله من القائمة فيُستعاد من «استعادة نسخة من جهازي».',
+                'أمّا الملف الذي تنزّله من القائمة فيُستعاد من «استعادة نسخة من جهازي».\n'
+                '⚠️ المرآة مجلدٌ مكشوف بلا تشفير — فعّل BitLocker على القرص الذي تضعها فيه.',
                 style: TextStyle(fontSize: 12.5, height: 1.6),
               ),
             ],
@@ -596,9 +622,9 @@ class _State extends ConsumerState<BackupScreen> {
           // ⚠️ النصّ يصف السلوك **بعد ADR-020**: كان يقول إن المجدولة تُرقّى إلى كاملة
           //    جمعةً وأول الشهر — وهو ما أُلغي لأن ٣٦ نسخة × 80 غيغا = 2.9 تيرابايت.
           const Text(
-            'النسخ المجدولة **قاعدة البيانات فقط** — خفيفة وسريعة وتصلح للرفع إلى OneDrive. '
+            'النسخ المجدولة قاعدة البيانات فقط — خفيفة وسريعة وتصلح للرفع إلى OneDrive. '
             'يُحتفظ بآخر ٧ يومية و٤ أسبوعية و١٢ شهرية، وتُحذف الأقدم تلقائياً.\n'
-            'وهي **لا تحمي المرفقات والأرشيف** — حمايتها من «المرآة» أدناه.',
+            'وهي لا تحمي المرفقات والأرشيف — حمايتها من «المرآة» أدناه.',
             style: TextStyle(color: Colors.grey, fontSize: 12.5, height: 1.6),
           ),
           const SizedBox(height: 16),
@@ -693,6 +719,13 @@ class _State extends ConsumerState<BackupScreen> {
             ];
           })(),
 
+          BackupEncryptionCard(
+            busy: _busy,
+            onCopyToDrive: (root, full) =>
+                _runJob(() => ref.read(apiClientProvider).backupCopyToDrive(root, full: full)),
+          ),
+          const SizedBox(height: 16),
+
           _mirrorCard(),
           const SizedBox(height: 16),
 
@@ -776,6 +809,10 @@ class _State extends ConsumerState<BackupScreen> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(_dt(r.createdAt)),
+                        if (r.encrypted)
+                          Tooltip(
+                              message: 'مشفّرة — تُفتح بكلمة مرور النسخ أو رمز الاسترداد',
+                              child: Icon(Icons.lock_rounded, size: 16, color: AppColors.action(context))),
                         if (r.status == 'Success' && !r.fileExists)
                           Container(
                             key: ValueKey('missing-${r.id}'),
@@ -1039,7 +1076,7 @@ class _PathPromptPageState extends State<_PathPromptPage> {
                 // ⚠️ المسار يُفحص في الخادم (مطلق · ليس مجلد نظام · ليس داخل التخزين)،
                 //    ونُنبّه هنا مسبقاً لتقليل المحاولات الفاشلة.
                 Text(
-                  'المسار على **جهاز السيرفر** لا على جهازك. يجب أن يبدأ بحرف قرص، '
+                  'المسار على جهاز السيرفر لا على جهازك. يجب أن يبدأ بحرف قرص، '
                   'وألّا يكون داخل مجلد نظام أو داخل مجلد تخزين البرنامج.',
                   style: TextStyle(fontSize: 12, height: 1.6,
                       color: Theme.of(context).textTheme.bodyMedium?.color?.withValues(alpha: 0.6)),

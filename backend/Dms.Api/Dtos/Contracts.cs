@@ -658,7 +658,7 @@ public sealed record TaskDetailReportDto(
 
 // ----------------- Backup -----------------
 /// <remarks><c>FileExists</c> (ADR-062): ملفّ النسخة على القرص — <c>false</c> ⟵ «الملف مفقود»: لا تنزيل ولا استعادة، والحذف مسموح.</remarks>
-public sealed record BackupRecordDto(int BackupRecordId, DateTime CreatedAt, int? CreatedByUserId, string FileName, long SizeBytes, BackupType Type, BackupScope Scope, RetentionCategory Category, BackupStatus Status, string? Note, bool FileExists = true);
+public sealed record BackupRecordDto(int BackupRecordId, DateTime CreatedAt, int? CreatedByUserId, string FileName, long SizeBytes, BackupType Type, BackupScope Scope, RetentionCategory Category, BackupStatus Status, string? Note, bool FileExists = true, bool Encrypted = false);
 
 /// <summary>ملفُّ نسخةٍ على القرص لا يعرفه النظام (ADR-059).</summary>
 public sealed record UnrecordedBackupDto(string FileName, long SizeBytes, DateTime ModifiedAtUtc, bool HasFiles,
@@ -691,7 +691,19 @@ public sealed record UpdateBackupScheduleRequest(BackupFrequency Frequency, bool
 /// <summary>بدء رفع نسخةٍ من جهاز المستخدم (ADR-055).</summary>
 public sealed record StartBackupUploadRequest(string FileName, long SizeBytes);
 
-public sealed record RestoreBackupRequest(string Confirmation);
+public sealed record RestoreBackupRequest(string Confirmation, string? Secret = null);
+
+// ───────────── تشفير النسخ والفلاش (ADR-072) ─────────────
+/// <param name="Problem">إعدادٌ تالف — النسخ تفشل حتى يُعاد إعداده.</param>
+public sealed record BackupEncryptionDto(bool Active, DateTime? KeyCreatedAt, string? Problem);
+public sealed record PrepareEncryptionRequest(string AccountPassword, string Password);
+public sealed record PrepareEncryptionResponse(string RecoveryCode);
+public sealed record ConfirmEncryptionRequest(string CodeTail);
+public sealed record ChangeBackupPasswordRequest(string CurrentSecret, string NewPassword);
+public sealed record BackupSecretRequest(string? Secret);
+public sealed record BackupSecretKindDto(string Kind);
+public sealed record DisableEncryptionRequest(string AccountPassword);
+public sealed record FlashBackupRequest(string Root, bool Full);
 
 // ----------------- Audit / Verify -----------------
 public sealed record AuditResponse(long LogId, int? UserId, string Action, string EntityType, string? EntityId, string? Details, DateTime Timestamp);

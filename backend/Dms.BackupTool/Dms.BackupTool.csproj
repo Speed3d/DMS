@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- أداة فكّ النسخ المشفّرة (ADR-072): ملفٌّ واحد يعمل على أيّ ويندوز 64 بلا تثبيت.
+       النشر: DMS-Toolkit/scripts/13-build-decrypt-tool.ps1 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DMS-Decrypt</AssemblyName>
+    <RootNamespace>Dms.BackupTool</RootNamespace>
+    <SatelliteResourceLanguages>ar</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dms.Domain\Dms.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -187,6 +187,21 @@ widgets/book_paper · book_pdf_view                                  جداول)
   `BackupCompatibility`) ⟵ `BackupRecord` بنوع `Uploaded` ⟵ **الاستعادة بالطريق القائم** (`RestoreAsync`).
 - **`backup-info.json` في كل أرشيفٍ ومرآة** (الإصدار · آخر مهاجرة · إصدار SQL)، **و`EnsureCompatibleAsync` قبل كل استعادة**.
 
+## ما أُضيف في دفعات 2026-12-22 (ADR-065 … 072) — أين يقع كلُّ شيء
+| الموضوع | القاعدة (Domain) | التنفيذ |
+|---|---|---|
+| الدخول والقفل | `LoginLockout` · `PasswordResetRules` | `Auth/LoginGuard` · `IAuthService.ConfirmPasswordAsync` |
+| محتوى الملفات | `FileContentRules` | كلُّ نقطة رفع |
+| البحث | `ArabicSearch` | `Persistence/TextSearch` (داخل الاستعلام) · `BodySearch` محفوظٌ موحَّداً · `arabic_search.dart` |
+| سلة المحذوفات | — | `RecycleBinService` للقائمة، والاستعادة في خدمة كل قسم بجوار حذفه |
+| قفل الخمول | — | `core/idle_lock.dart` فوق الملّاح في `SystemShell` · `POST /auth/unlock` |
+| تقرير الترقيم | `NumberingAudit` | `NumberingReportService` (والحدّ فيها لا على النقطة) |
+| القائمة البيضاء | `NetworkAccess` · `SystemAccess` | `ClientAddress.Of` وحده مصدرُ العنوان |
+| تشفير النسخ | `BackupCrypto` (صيغة `.dmsb`) | `BackupKeyStore` · `BackupDrives` · `BackupService` · ومشروع `Dms.BackupTool` |
+
+- **ملف حالة النظام** (بجوار مجلد التخزين) صار يحمل: الإيقاف والإعلان · مدّة القفل · القائمة البيضاء. و`backup-encryption.json` بجواره منفصل.
+  🔴 **لا في القاعدة** — الاستعادة تستبدلها.
+
 ## وضع الصيانة (أثناء استعادة نسخة — ADR-014)
 - `IMaintenanceState` + `MaintenanceMiddleware`: أثناء الاستعادة تُرفض كل الطلبات بـ **503**، عدا `GET /api/system/status` الذي يبقى مجيباً ليعرف العميل متى عاد النظام.
 - بعد `RESTORE` تلزم ثلاث خطوات وإلا فشلت أول كتابة: `ClearAllPools()` ← `MigrateAsync()` ← `ChangeTracker.Clear()`.

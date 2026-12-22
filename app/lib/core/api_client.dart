@@ -841,8 +841,8 @@ class ApiClient {
   /// يبدأ استعادة نسخةٍ في الخلفية — عملية تدميرية.
   /// Hint: الخادم يأخذ نسخة أمان تلقائياً ثم يدخل وضع صيانة، فتُرفض بقية الطلبات بـ 503.
   ///       **كلمة التأكيد تُفحص فوراً** — الخطأ فيها يعود 400 قبل أن يبدأ شيء.
-  Future<JobInfo> backupRestore(int id) async =>
-      JobInfo.fromJson(await _post('/backup/$id/restore', {'confirmation': kRestoreConfirmation}));
+  Future<JobInfo> backupRestore(int id, {String? secret}) async => JobInfo.fromJson(
+      await _post('/backup/$id/restore', {'confirmation': kRestoreConfirmation, 'secret': ?secret}));
 
   /// حالة عمليةٍ خلفية.
   Future<JobInfo> job(String id) async => JobInfo.fromJson(await _get('/system/jobs/$id'));
@@ -960,8 +960,35 @@ class ApiClient {
   }
 
   /// اكتمل الرفع — الفحص يجري في الخلفية ويُتابَع كغيره (ADR-049).
-  Future<JobInfo> backupUploadComplete(String uploadId) async =>
-      JobInfo.fromJson(await _post('/backup/uploads/$uploadId/complete', null));
+  Future<JobInfo> backupUploadComplete(String uploadId, {String? secret}) async => JobInfo.fromJson(
+      await _post('/backup/uploads/$uploadId/complete', secret == null ? null : {'secret': secret}));
+
+  // ---------- تشفير النسخ والفلاش (ADR-072) ----------
+  Future<BackupEncryptionInfo> backupEncryption() async =>
+      BackupEncryptionInfo.fromJson(await _get('/backup/encryption') as Map<String, dynamic>);
+
+  /// يعيد رمز الاسترداد — **مرّةً واحدة**؛ ولا يبدأ التشفير حتى [backupEncryptionConfirm].
+  Future<String> backupEncryptionPrepare(String accountPassword, String password) async =>
+      (await _post('/backup/encryption/prepare', {'accountPassword': accountPassword, 'password': password})
+          as Map<String, dynamic>)['recoveryCode'] as String;
+
+  Future<void> backupEncryptionConfirm(String codeTail) => _post('/backup/encryption/confirm', {'codeTail': codeTail});
+
+  Future<void> backupEncryptionChangePassword(String currentSecret, String newPassword) =>
+      _post('/backup/encryption/password', {'currentSecret': currentSecret, 'newPassword': newPassword});
+
+  /// `password` أو `recovery` — ويرمي إن كان خاطئاً.
+  Future<String> backupEncryptionTest(String secret) async =>
+      (await _post('/backup/encryption/test', {'secret': secret}) as Map<String, dynamic>)['kind'] as String;
+
+  Future<void> backupEncryptionDisable(String accountPassword) =>
+      _post('/backup/encryption/disable', {'accountPassword': accountPassword});
+
+  Future<List<BackupDriveInfo>> backupDrives() async =>
+      [for (final d in await _get('/backup/drives') as List) BackupDriveInfo.fromJson(d)];
+
+  Future<JobInfo> backupCopyToDrive(String root, {required bool full}) async =>
+      JobInfo.fromJson(await _post('/backup/drives/copy', {'root': root, 'full': full}));
 
   /// يُلغي رفعاً — أفضل جهد (الخادم يحذف المتروك بعد يومٍ أيضاً).
   Future<void> backupUploadAbort(String uploadId) => _delete('/backup/uploads/$uploadId');

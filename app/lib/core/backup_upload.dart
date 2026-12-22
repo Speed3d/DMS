@@ -33,6 +33,7 @@ Future<JobInfo> uploadBackupFile(
   required int sizeBytes,
   required Stream<List<int>> content,
   void Function(double progress)? onProgress,
+  Future<String?> Function(String? error)? askSecret,
   Duration retryDelay = const Duration(seconds: 3),
 }) async {
   final session = await api.backupUploadStart(fileName, sizeBytes);
@@ -53,7 +54,21 @@ Future<JobInfo> uploadBackupFile(
       sent += chunk.length;
       onProgress?.call(sizeBytes == 0 ? 1 : sent / sizeBytes);
     }
-    return await api.backupUploadComplete(session.uploadId);
+    // 🔒 المشفّرة (ADR-072): السرّ يُطلب بعد الرفع، **والخاطئ يُعاد طلبُه بلا رفعٍ ثانٍ** — الملفّ باقٍ على الخادم.
+    if (askSecret == null || !fileName.toLowerCase().endsWith('.dmsb')) {
+      return await api.backupUploadComplete(session.uploadId);
+    }
+    String? error;
+    while (true) {
+      final secret = await askSecret(error);
+      if (secret == null) throw ApiException(400, 'أُلغي الرفع — النسخة مشفّرة ولم تُكتب كلمتها.');
+      try {
+        return await api.backupUploadComplete(session.uploadId, secret: secret);
+      } on ApiException catch (e) {
+        if (e.status != 400) rethrow;
+        error = e.message;
+      }
+    }
   } catch (_) {
     try { await api.backupUploadAbort(session.uploadId); } catch (_) {}
     rethrow;

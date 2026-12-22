@@ -58,6 +58,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "✔ تم بناء الواجهة بنجاح." -ForegroundColor Green
 
+# أداة فكّ النسخ المشفّرة (ADR-072) داخل الحزمة — ينسخها النظام بجوار كل نسخة فلاش
+& "$PSScriptRoot\13-build-decrypt-tool.ps1" -OutputDir "$TempPublish\tools"
+
 # 3. فحص الحراس الصارمة
 Write-Host "`n[3/5] فحص الحراس الصارمة لمنع التسريب والخلل المعماري..." -ForegroundColor Yellow
 

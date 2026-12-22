@@ -13,8 +13,8 @@ namespace Dms.Domain;
 /// </remarks>
 public static class BackupFiles
 {
-    /// <summary>أسماء ما يكتبه النظام وحده: <c>backup-yyyyMMdd-HHmmss.zip</c> (نسخة) و<c>uploaded-…</c> (مرفوعة من جهاز).</summary>
-    private static readonly Regex Name = new(@"^(backup|uploaded)-\d{8}-\d{6}\.zip$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    /// <summary>أسماء ما يكتبه النظام وحده: <c>backup-yyyyMMdd-HHmmss.zip</c> (نسخة) و<c>uploaded-…</c> (مرفوعة من جهاز) — و<c>.dmsb</c> للمشفّرة (ADR-072).</summary>
+    private static readonly Regex Name = new(@"^(backup|uploaded)-\d{8}-\d{6}\.(zip|dmsb)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// 🔐 **الاسم يدخل في مسار ملف** — فلا يُقبل إلا نمط النظام نفسه: لا مجلدات ولا `..` ولا امتدادٌ آخر.

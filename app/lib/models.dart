@@ -752,17 +752,54 @@ class BackupRecordModel {
   /// ⚠️ الخادم الأقدم لا يرسله ⟵ `true` (لا نُعلن فقداً لم يُقَس).
   final bool fileExists;
   BackupRecordModel(this.id, this.createdAt, this.fileName, this.sizeBytes, this.type,
-      this.scope, this.category, this.status, this.note, {this.fileExists = true});
+      this.scope, this.category, this.status, this.note, {this.fileExists = true, this.encrypted = false});
+
+  /// مقفلةٌ بكلمة مرور النسخ (ADR-072) — استعادتُها تطلبها.
+  final bool encrypted;
   factory BackupRecordModel.fromJson(Map<String, dynamic> j) => BackupRecordModel(
         j['backupRecordId'], parseInstant(j['createdAt']),
         j['fileName'] ?? '', j['sizeBytes'] ?? 0, j['type'] ?? 'Manual',
         j['scope'] ?? 'Full', j['category'] ?? 'Manual',
         j['status'] ?? 'Success', j['note'],
-        fileExists: j['fileExists'] ?? true);
+        fileExists: j['fileExists'] ?? true,
+        encrypted: j['encrypted'] == true);
 
   /// تُنزَّل وتُستعاد؟ — ناجحةٌ **وملفّها موجود**.
   bool get isUsable => status == 'Success' && fileExists;
 }
+
+/// تشفير النسخ (ADR-072).
+class BackupEncryptionInfo {
+  final bool active;
+  final DateTime? keyCreatedAt;
+
+  /// إعدادٌ تالف على السيرفر — النسخ تفشل حتى يُعاد.
+  final String? problem;
+  BackupEncryptionInfo.fromJson(Map<String, dynamic> j)
+      : active = j['active'] == true,
+        keyCreatedAt = j['keyCreatedAt'] == null ? null : parseInstant(j['keyCreatedAt']),
+        problem = j['problem'];
+}
+
+/// قرصٌ موصولٌ بالسيرفر يصلح لنسخة الفلاش.
+class BackupDriveInfo {
+  final String root, label;
+  final bool removable;
+  final int freeBytes, totalBytes, backups;
+  final DateTime? lastBackupAt;
+  final bool? lastIsFull;
+  BackupDriveInfo.fromJson(Map<String, dynamic> j)
+      : root = j['root'], label = j['label'] ?? '', removable = j['removable'] == true,
+        freeBytes = j['freeBytes'] ?? 0, totalBytes = j['totalBytes'] ?? 0, backups = j['backups'] ?? 0,
+        lastBackupAt = j['lastBackupAtUtc'] == null ? null : parseInstant(j['lastBackupAtUtc']),
+        lastIsFull = j['lastIsFull'];
+}
+
+String backupSize(int b) => b >= 1 << 30
+    ? '${(b / (1 << 30)).toStringAsFixed(1)} GB'
+    : b >= 1 << 20
+        ? '${(b / (1 << 20)).toStringAsFixed(1)} MB'
+        : '${(b / 1024).toStringAsFixed(0)} KB';
 
 /// ملفُّ نسخةٍ على القرص **لا يعرفه النظام** (ADR-059) — بعد استعادة نسخةٍ قديمة تختفي سجلّات ما أُخذ بعدها، فقد يكون
 /// نسخةً حقيقية. [problem] غير فارغ ⟵ أرشيفٌ لا يُستعاد (تالف أو بلا قاعدة).
